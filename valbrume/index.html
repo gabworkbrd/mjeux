@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#172622">
+<title>Valbrume · Le relais des crêtes | MJEUX</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="Vallée de Valbrume"></canvas>
+<canvas id="rescue" hidden></canvas>
+<div id="shade"></div>
+<section id="welcome">
+ <a href="../beta.html">‹ &nbsp; MJEUX / BÊTA</a>
+ <div>
+  <svg width="110" height="48" viewBox="0 0 110 48" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M1 43 30 12 38 20 53 2 90 43H42L58 24 52 17 31 43H15L29 28M74 17 84 8 109 43H98Z"/></svg>
+  <h1>VALBRUME</h1>
+  <b>LE RELAIS DES CRÊTES</b>
+  <p>La crue a coupé la vallée du monde. Monte ton camp, répare le pont et rallume le relais au-dessus des pins.</p>
+  <button id="begin">Partir en expédition</button>
+  <small id="saveState"></small>
+ </div>
+</section>
+<main hidden>
+ <section id="mission"><small id="stage"></small><h2 id="title"></h2><svg id="direction" width="13" height="13" viewBox="0 0 16 16" fill="#ffda80"><path d="M8 0L15 16 8 12 1 16Z"/></svg> <span id="target"></span><div id="progress"></div></section>
+ <div id="clock"></div>
+ <nav>
+  <button data-do="m">Carte <kbd>M</kbd></button><button data-do="c" id="camera">Cabine <kbd>C</kbd></button>
+  <button data-do="p" aria-label="Pause et commandes">II</button>
+ </nav>
+ <div id="pin">◆</div>
+ <div id="message" role="status"></div>
+ <section id="speed"><strong id="velocity">0</strong> <small>KM/H</small> <b id="gear">4H</b><div id="bag"></div></section>
+ <div id="actions"><button data-do="e" id="exit"></button><button data-do="f" id="use"></button></div>
+ <div id="pad"><div><button data-hold="left">◀</button><button data-hold="right">▶</button></div>
+ <div><button data-hold="brake" id="brake">Frein</button><button data-hold="down">↓</button><button data-hold="up">↑</button></div></div>
+ <div id="tips">ZQSD / Flèches &nbsp; · &nbsp; Espace — Frein &nbsp; · &nbsp; Glisser pour regarder</div>
+</main>
+<dialog id="sheet">
+ <button class="close" data-do="close" aria-label="Reprendre">×</button>
+ <section id="atlas">
+ <small>VALBRUME &nbsp; / &nbsp; NORD ↑</small>
+ <h2>Carte de la vallée</h2>
+ <canvas id="map" width="650" height="650"></canvas>
+ <p>▲ Vous &nbsp; · &nbsp; <em>◆ Objectif</em> &nbsp; · &nbsp; ■ 4×4</p>
+ <div id="objective"></div>
+ </section>
+ <section id="menu">
+ <small>EXPÉDITION / PAUSE</small>
+ <h2>Valbrume</h2>
+ <p id="summary"></p>
+ <p>Flèches ou ZQSD pour avancer, tourner et reculer. Espace pour freiner, Maj pour courir. Fais glisser le paysage pour regarder autour de toi.</p>
+ <p>E pour monter ou descendre à l’arrêt. F pour agir à pied, près du repère doré. C change la caméra du 4×4. M ouvre la carte.</p>
+ <div id="tools"><button data-do="h">Phares · H</button><button data-do="l">Gamme courte · L</button><button data-do="r">Remise sur piste · R</button><button data-do="t">Repos au refuge · T</button></div>
+ <p id="store"></p>
+ <a href="../beta.html">Quitter vers MJEUX</a>
+ </section>
+ <button class="gold" data-do="close">Reprendre</button>
+</dialog>
+<script src="../vtt/three.min.js"></script>
+<script src="valley.js"></script>
+<script src="world.js"></script>
+<script src="play.js"></script>
+</body></html>
