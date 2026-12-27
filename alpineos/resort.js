@@ -63,6 +63,38 @@ function ropeProfile(A,a,b){
  path.push(path[0]);
  return {path,towers,ground,length,angle:Math.atan2(ux,uz),R};
 }
+// Both animation and rider sample the same polyline by cable distance.
+function cableJourney(A,item){
+ const a=item.points[0],profile=ropeProfile(A,a,item.points.at(-1));
+ const {path,length,angle}=profile,lengths=[0];
+ let arrival=0;
+ for(let i=1;i<path.length;i++){
+  lengths.push(lengths[i-1]+Math.hypot(...path[i].map((x,k)=>x-path[i-1][k])));
+  if(!arrival&&Math.abs(path[i][2]-length)<1e-6)arrival=lengths[i];
+ }
+ const total=lengths.at(-1),count=Math.min(90,Math.max(6,Math.round(total/47)));
+ const spacing=total/count,speed=4.8;
+ function local(distance){
+  let i=1,end=lengths.length-1;
+  while(i<end){
+   const mid=(i+end)>>1;
+   if(lengths[mid]<distance)i=mid+1;else end=mid;
+  }
+  const p=path[i-1],q=path[i],t=(distance-lengths[i-1])/(lengths[i]-lengths[i-1]);
+  return p.map((x,k)=>x+t*(q[k]-x)).concat(Math.atan2(q[0]-p[0],q[2]-p[2]));
+ }
+ function rider(d){
+  const [x,y,z]=local(A.clamp(d,0,arrival));
+  return {x:a.x+x*Math.cos(angle)+z*Math.sin(angle),z:a.z+z*Math.cos(angle)-x*Math.sin(angle),y:y-2.46};
+ }
+ return {profile,count,spacing,speed,arrival,local,rider,heading:Math.PI-angle,
+  shift:time=>(time*speed)%spacing};
+}
+function stationLinks(A,items,point,top){
+ const kind=top?"piste":"lift",radius=top?350:450;
+ return items.filter(i=>i.kind===kind&&i.points.length>1&&A.dist(i.points[0],i.points.at(-1))>1&&(!point||A.dist(point,i.points[0])<radius))
+ .sort((a,b)=>point?A.dist(point,a.points[0])-A.dist(point,b.points[0]):0);
+}
 function alpineResort(T,A,buildings,lifts){
  const point=(...p)=>new T.Vector3(...p);
  // One batch of tinted solids per structure instead of one draw call per window.
@@ -135,7 +167,7 @@ function alpineResort(T,A,buildings,lifts){
  }
  const lines=[];
  function lift(item){
-  const a=item.points[0],profile=ropeProfile(A,a,item.points.at(-1));
+  const a=item.points[0],journey=cableJourney(A,item),profile=journey.profile;
   const {path,towers,angle,R,ground}=profile,{block:B,finish}=batch(lifts,a.x,0,a.z,angle);
   for(const {d,h} of towers){
    const base=ground(d),height=h-base;
@@ -149,7 +181,12 @@ function alpineResort(T,A,buildings,lifts){
      for(let j=-6;j<=6;j+=2)B(steel,x,h-.5,d+j,.49,3,.15);
     }
     B(0xb63722,0,h+1.4,d,10,1.1,14);B(snow,0,h+2.06,d,10.4,.42,14.7);
-    B(wood,0,h-4.55,d,9,.36,10);
+    // Leave a central access well between the boarding lanes.
+    for(const side of [-1,1]){
+     B(wood,side*2.8,h-4.55,d,3.4,.36,10);
+     B(wood,0,h-4.55,d+side*3.1,2.2,.36,3.8);
+     B(0xffbf39,side*1.16,h-4.35,d,.12,.035,2.4);
+    }
     for(let x of [-3.6,3.6])for(let z of [-4,4])B(steel,x,h-2.6,d+z,.19,4.2,.19);
     for(let i=0;i<12;i++)B(steel,0,h+.26,d,.21,.24,R*2,0,i*Math.PI/12);
    }else{
@@ -163,14 +200,14 @@ function alpineResort(T,A,buildings,lifts){
     }
    }
   }
-  const lengths=[0];
+
   for(let i=1;i<path.length;i++){
    const p=point(...path[i-1]),q=point(...path[i]),delta=q.clone().sub(p),l=delta.length();
-   lengths.push(lengths[i-1]+l);
+
    p.lerp(q,.5);
    B(0x20272d,p.x,p.y,p.z,.087,.087,l+.02,-Math.asin(delta.y/l),Math.atan2(delta.x,delta.z));
   }
-  const g=finish(),total=lengths.at(-1),count=Math.min(90,Math.max(6,Math.round(total/47)));
+  const g=finish(),{count}=journey;
   const seats=[];
   for(let i=0;i<count;i++){
    const {block:S,finish:end}=batch(g,0,0,0);
@@ -180,17 +217,14 @@ function alpineResort(T,A,buildings,lifts){
    S(steel,0,-2.94,.44,2.52,.07,.08);seats.push(end());
   }
   lines.push(time=>{
-   let i=1;
-   const shift=(time*4.8)%(total/count);
+   const shift=journey.shift(time);
    for(let j=0;j<count;j++){
-    const s=shift+total*j/count;
-    while(i<lengths.length-1&&lengths[i]<s)i++;
-    const p=path[i-1],q=path[i],t=(s-lengths[i-1])/(lengths[i]-lengths[i-1]);
-    seats[j].position.set(...p.map((x,k)=>x+t*(q[k]-x)));
-    seats[j].rotation.y=Math.atan2(q[0]-p[0],q[2]-p[2]);
+    const [x,y,z,yaw]=journey.local(shift+j*journey.spacing);
+    seats[j].position.set(x,y,z);
+    seats[j].rotation.y=yaw;
    }
   });
  }
  return {building,lift,lines};
 }
-if(typeof module!=="undefined")module.exports={ropeProfile};
+if(typeof module!=="undefined")module.exports={ropeProfile,cableJourney,stationLinks};

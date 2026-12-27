@@ -9,7 +9,7 @@ const labels={village:"⌂ Village",hotel:"▤ Hôtel",chalet:"⌂ Chalets",rest
 function save(){try{localStorage.setItem(storageKey,JSON.stringify(s))}catch{}}
 function notice(msg){$("notice").textContent=msg;$("notice").classList.add("show");clearTimeout(toastId);toastId=setTimeout(()=>$("notice").classList.remove("show"),3700)}
 function el(tag,txt,cls){let e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e}
-function update(){const k=A.stats(s);
+function update(){liftMenu();const k=A.stats(s);
 $("pulse").textContent=s.visitors+" visiteurs   ·   "+k.km.toFixed(1)+" km   ·   "+k.beds+" lits";
 $("goal").textContent=!k.villages?"1 / 3   Fonde ton village sur une pente douce":!k.lifts?"2 / 3   Place un télésiège près du village":!k.connected?"3 / 3   Relie les gares par une descente":"Domaine relié · "+k.connected+" liaison(s) · Développe les services";
 $("money").textContent=money(s.cash);$("profit").textContent="Jour "+s.day+" · "+(s.day===1?"Fondation":(s.profit>=0?"+":"")+money(s.profit)+" / jour");$("profit").style.color=s.profit<0?"#f7b19e":"";$("visitors").textContent=fmt.format(s.visitors);$("km").textContent=k.km.toFixed(1)+" km";$("snow").textContent=s.snow+" %";$("beds").textContent=fmt.format(k.beds);$("itemCount").textContent=s.items.length;$("priceValue").textContent=s.price+" €";$("stationName").value=s.name;
@@ -46,8 +46,140 @@ for(const p of A.places){for(const id of ["focusPlace","spawnPlace"]){if(id==="s
 $("focusPlace").onchange=()=>{let p=A.places.find(p=>p.name===$("focusPlace").value);view.recenter(p)};
 $("viewHome").onclick=()=>view.overview();$("zoomOut").onclick=()=>view.zoom(1.3);$("zoomIn").onclick=()=>view.zoom(.74);$("camera").onclick=()=>notice(view.camera());
 $("help").onclick=()=>$("helpDialog").showModal();$("closeHelp").onclick=()=>$("helpDialog").close();
-function stopPlay(){pl=null;keys.clear();pointerKeys.clear();document.body.classList.remove("playing");$("touch").hidden=true;$("returnMap").hidden=true;view?.overview();mapDirty=true}
-function setMode(m){if(mode===m&&!pl)return;stopPlay();mode=m;setTool(null);for(const b of document.querySelectorAll("[data-mode]"))b.classList.toggle("selected",b.dataset.mode===mode);for(const [k,id]of Object.entries({manage:"managePanel",explore:"explorePanel",ski:"skiPanel"}))$(id).hidden=k!==mode;
+let finishPoint=null;
+function options(select,items,empty,origin){
+ const old=select.value;
+ select.replaceChildren();
+ if(!items.length)select.add(new Option(empty,""));
+ items.forEach((item,i)=>{
+  const distance=origin?" · "+Math.round(A.dist(origin,item.points[0]))+" m":"";
+  select.add(new Option((i+1)+" · "+item.name+(item.level&&item.kind==="piste"?" · "+item.level:"")+distance,item.id));
+ });
+ if(items.some(i=>i.id===old))select.value=old;
+ select.disabled=!items.length;
+}
+function liftMenu(){
+ const lifts=stationLinks(A,s.items,finishPoint,false);
+ options($("liftSelect"),lifts,finishPoint?"Aucune gare proche":"Aucune remontée",finishPoint);
+ $("boardLift").disabled=!lifts.length;
+ $("allLifts").hidden=!finishPoint;
+ $("liftSelect").onchange=()=>{
+  const item=lifts.find(i=>i.id===$("liftSelect").value);
+  const count=item?stationLinks(A,s.items,item.points.at(-1),true).length:0;
+  $("liftHint").textContent=!item?(finishPoint?"Aucune gare à moins de 450 m de l’arrivée.":"Construis une remontée en gestion."):(finishPoint?"Depuis l’arrivée · ":"")+(count?count+" départ(s) à la gare haute":"Montée panoramique · aucune piste à moins de 350 m en haut");
+ };
+ $("liftSelect").onchange();
+}
+$("allLifts").onclick=()=>{finishPoint=null;liftMenu()};
+function resetTrip(){
+ $("rideControls").hidden=true;
+ document.body.classList.remove("riding");
+}
+function face(p,q){return Math.atan2(q.x-p.x,p.z-q.z)}
+function stage(name,caption){
+ const t=pl.trip;
+ t.stage=name;
+ t.elapsed=0;
+ $("tripStatus").textContent=caption;
+ $("summitChoice").hidden=name!=="summit"||!t.runs.length;
+ $("travelButtons").hidden=name==="summit";
+ $("fastLift").textContent=t.fast?"Vitesse normale":"Accélérer ×12";
+ $("ascent").hidden=name==="summit";
+
+}
+function transfer(to,eye,stageName,label){
+ const t=pl.trip;
+ t.from={x:pl.x,z:pl.z,y:t.eye};t.to={x:to.x,z:to.z,y:eye};
+ t.duration=Math.max(1.25,A.dist(t.from,to)/5,Math.abs(t.eye-eye)/3);
+ pl.heading=A.dist(t.from,to)>1?face(pl,to):t.line.heading;
+ t.forward=pl.heading;
+ stage(stageName,label);
+}
+$("boardLift").onclick=()=>{
+ const item=stationLinks(A,s.items,finishPoint,false).find(i=>i.id===$("liftSelect").value);
+ if(!item)return;
+ const line=cableJourney(A,item),p=finishPoint||item.points[0];
+ startPlayer(p,line.heading);
+ pl.trip={line,item,eye:A.alt(p.x,p.z)+1.65,fast:false,runs:stationLinks(A,s.items,item.points.at(-1),true)};
+ document.body.classList.add("riding");
+ $("rideControls").hidden=false;$("touch").hidden=true;
+ $("skiFinish").hidden=true;
+ const base=item.points[0];
+ transfer(base,A.alt(base.x,base.z)+1.65,"station","Vers la gare · embarquement automatique");
+ finishPoint=null;liftMenu();
+};
+$("fastLift").onclick=()=>{
+ const t=pl.trip;t.fast=!t.fast;
+ $("fastLift").textContent=t.fast?"Vitesse normale":"Accélérer ×12";
+};
+$("lookAhead").onclick=()=>{pl.heading=pl.trip.forward;pl.pitch=-.12};
+$("leaveLift").onclick=()=>{
+ const t=pl.trip,i=t.runs.find(i=>i.id===$("summitRuns").value);
+ if(!i||t.stage!=="summit")return;
+ t.run=i;
+ const end=t.item.points.at(-1);
+ transfer(end,A.alt(end.x,end.z)+1.65,"lower","Sortie de la gare");
+};
+function travel(dt,elapsed){
+ const t=pl.trip,line=t.line;
+ pl.heading+=(Number(down("right"))-Number(down("left")))*dt*1.7;
+ pl.pitch=A.clamp(pl.pitch+(Number(down("up"))-Number(down("down")))*dt,-1.35,1.15);
+ // Use the same clock as every visible chair, even when fast forwarding.
+ const step=elapsed*(t.fast?12:1);
+ time+=step-dt;t.elapsed+=step;
+ let progress=0;
+ if(t.stage==="wait"){
+  const remaining=t.boardAt-time;
+  if(remaining<=0){
+   stage("ride","Montée · glisse pour regarder autour de toi");
+   pl.pitch=-.04;
+  }else $("tripStatus").textContent="Sur le quai · prochain siège dans "+Math.ceil(remaining)+" s";
+ }
+ if(t.stage==="ride"){
+  const d=Math.min(line.arrival,(time-t.boardAt)*line.speed),p=line.rider(d);
+  pl.x=p.x;pl.z=p.z;t.eye=p.y;
+  progress=d/line.arrival;
+  $("tripStatus").textContent="Montée · "+Math.ceil((line.arrival-d)/line.speed)+" s avant la gare haute";
+  if(d>=line.arrival){
+   const end=t.item.points.at(-1);
+   transfer(end,p.y+.4,"exit","Débarquement à la gare haute");
+  }
+ }else if(t.stage==="summit")progress=1;
+ else if(t.stage!=="wait"){
+  progress=Math.min(1,t.elapsed/t.duration);
+  const u=progress*progress*(3-2*progress);
+  pl.x=A.lerp(t.from.x,t.to.x,u);pl.z=A.lerp(t.from.z,t.to.z,u);
+  const ground=p=>A.alt(p.x,p.z);
+  const height=p=>p.y-ground(p);
+  t.eye=ground(pl)+A.lerp(height(t.from),height(t.to),u);
+  if(progress>=1){
+   if(t.stage==="station"){
+    transfer(t.item.points[0],line.rider(0).y+.4,"platform","Accès au quai");
+   }else if(t.stage==="platform"){
+    const base=line.rider(0);
+    transfer(base,base.y,"approach","Embarquement automatique");
+   }else if(t.stage==="lower"){
+    const p=t.run.points[0];
+    transfer(p,A.alt(p.x,p.z)+1.6,"link","Liaison vers "+t.run.name);
+   }else if(t.stage==="approach"){
+    t.forward=pl.heading=line.heading;
+    t.boardAt=time+(line.spacing-line.shift(time))/line.speed;
+    stage("wait","En attente du siège");
+   }else if(t.stage==="exit"){
+    pl.heading=t.forward=line.heading+Math.PI;pl.pitch=-.22;t.fast=false;
+    options($("summitRuns"),t.runs,"Aucun départ",t.item.points.at(-1));
+    stage("summit",t.runs.length?"Gare haute · choisis ta descente puis valide":"Gare haute · aucun départ à moins de 350 m. Reviens à la carte pour tracer une piste.");
+   }else{
+    $("runSelect").value=t.run.id;resetTrip();$("startSki").click();return;
+   }
+  }
+ }
+ $("ascent").value=progress;
+ $("live").textContent=Math.round(t.eye)+" m · "+(t.stage==="ride"?Math.round(progress*100)+" %":t.item.name);
+ $("toolStatus").textContent=t.stage==="summit"?"Gare haute":"Glisser ou flèches · F ×12 · C recentrer";
+}
+function stopPlay(){resetTrip();pl=null;keys.clear();pointerKeys.clear();document.body.classList.remove("playing");$("touch").hidden=true;$("returnMap").hidden=true;view?.overview();mapDirty=true}
+function setMode(m){if(mode===m&&!pl)return;finishPoint=null;stopPlay();mode=m;setTool(null);for(const b of document.querySelectorAll("[data-mode]"))b.classList.toggle("selected",b.dataset.mode===mode);for(const [k,id]of Object.entries({manage:"managePanel",explore:"explorePanel",ski:"skiPanel"}))$(id).hidden=k!==mode;
 $("era").textContent=mode==="explore"?"EXPLORATION / 1976":"LA STATION / 2026";$("modeTitle").textContent=mode==="manage"?"Bâtis ta station.":mode==="explore"?"Avant les pistes.":"À toi la descente.";
 $("subtitle").textContent=mode==="manage"?"Un vrai massif. Une montagne vierge, tout un avenir.":mode==="explore"?"Une montagne sauvage dans une histoire alternative.":"Teste en skiant le domaine que tu as dessiné.";
 if(mode==="explore")preview();if(mode!=="manage"&&auto)$("auto").click();update();updateDraft();}
@@ -92,7 +224,9 @@ $("climbToggle").onclick=toggleClimb;
 function route(points){let d=[0];for(let i=1;i<points.length;i++)d.push(d.at(-1)+A.dist(points[i-1],points[i]));return{points,d,len:d.at(-1)}}
 function routePoint(r,d){let i=1;while(i<r.d.length-1&&r.d[i]<d)i++;const a=r.points[i-1],b=r.points[i],diff=r.d[i]-r.d[i-1]||1,f=A.clamp((d-r.d[i-1])/diff,0,1);return {x:A.lerp(a.x,b.x,f),z:A.lerp(a.z,b.z,f),dx:(b.x-a.x)/diff,dz:(b.z-a.z)/diff}}
 $("startSki").onclick=()=>{const i=s.items.find(i=>i.id===$("runSelect").value&&i.kind==="piste");if(!i){notice("Construis une piste en mode gestion.");return}const r=route(i.points),p=routePoint(r,0);startPlayer(p,Math.atan2(p.dx,-p.dz));Object.assign(pl,{route:r,id:i.id,run:i.name,progress:0,offset:0,speed:3,vAir:0});$("skiFinish").hidden=true;notice(i.name+" · Tourne, schuss et freine !")};
-function endSki(){const r={time:pl.time,speed:pl.top*3.6,id:pl.id};s.records.push(r);s.records=s.records.slice(-50);save();$("skiFinish").textContent="ARRIVÉE · "+pl.run+" · "+displayTime(pl.time)+" · vitesse max "+Math.round(r.speed)+" km/h";$("skiFinish").hidden=false;notice("Arrivée ! Temps : "+displayTime(pl.time));stopPlay();}
+function endSki(){const r={time:pl.time,speed:pl.top*3.6,id:pl.id};s.records.push(r);s.records=s.records.slice(-50);save();$("skiFinish").textContent="ARRIVÉE · "+pl.run+" · "+displayTime(pl.time)+" · vitesse max "+Math.round(r.speed)+" km/h";$("skiFinish").hidden=false;notice("Arrivée ! Temps : "+displayTime(pl.time));finishPoint={x:pl.x,z:pl.z};stopPlay();liftMenu();
+ $("liftHint").textContent="Arrivée · "+displayTime(r.time)+" · "+$("liftHint").textContent;
+ document.querySelector(".left").scrollTop=0;}
 function displayTime(n){let m=Math.floor(n/60),seconds=Math.floor(n%60);return m+":"+String(seconds).padStart(2,"0")}
 function walk(dt){let turn=Number(down("right"))-Number(down("left")),mv=Number(down("up"))-Number(down("down"));pl.heading+=turn*dt*1.75;const dx=Math.sin(pl.heading)*mv,dz=-Math.cos(pl.heading)*mv,g=A.gradient(pl.x,pl.z),slope=Math.atan(g[0]*dx+g[1]*dz),max=pl.climb?1.12:.60;
 let speed=mv===0?0:pl.climb?.95:down("sprint")?5.3:2.25; if(slope>max)speed=0;if(mv&&pl.stamina<1)speed*=.2;if(slope>.3)speed*=.6;let nx=A.clamp(pl.x+dx*speed*dt,-A.W/2+20,A.W/2-20),nz=A.clamp(pl.z+dz*speed*dt,-A.L/2+20,A.L/2-20),change=A.alt(nx,nz)-A.alt(pl.x,pl.z);pl.gain+=Math.max(0,change);pl.stamina=A.clamp(pl.stamina+(mv?-(pl.climb?.95:.16)*dt-Math.max(0,change)*.055:2.5*dt),0,100);pl.x=nx;pl.z=nz;pl.speed=speed;pl.time+=dt;
@@ -131,7 +265,7 @@ if(down("jump")&&!pl.air&&!pl.held&&pl.speed>3){pl.vAir=4.6+.041*pl.speed;pl.air
 pl.held=down("jump");
 if(pl.air){pl.vAir-=9.81*dt;pl.air+=pl.vAir*dt;if(pl.air<=0){pl.impact=1;pl.air=pl.vAir=0}}
 pl.time+=dt;pl.top=Math.max(pl.top,pl.speed);if(pl.progress>=r.len){endSki();}}
-function hud(){if(!pl)return;
+function hud(){if(!pl||pl.trip)return;
 if(pl.goal){
  const d=A.dist(pl,pl.goal),a=Math.atan2(pl.goal.x-pl.x,pl.z-pl.goal.z)-pl.heading;
  const arrow="↑↗→↘↓↙←↖"[(Math.round(a*4/Math.PI)%8+8)%8];
@@ -140,7 +274,13 @@ if(pl.goal){
 }else $("live").textContent=Math.round(pl.speed*3.6)+" km/h   ·   "+displayTime(pl.time)+"   ·   "+Math.round(pl.progress/pl.route.len*100)+" %"+(Math.abs(pl.offset)>15?" · Hors-piste":"");
 const alt=Math.round(A.alt(pl.x,pl.z))+" m";if(mode==="explore"){$("exploreAlt").textContent=alt;$("stamina").textContent=Math.round(pl.stamina)+" %";$("gain").textContent=Math.round(pl.gain)+" m";$("toolStatus").textContent=(pl.climb?"ESCALADE":"RANDONNÉE")+" · "+alt+" · "+Math.round(pl.speed*3.6)+" km/h"}else{$("speed").textContent=Math.round(pl.speed*3.6)+" km/h";$("timer").textContent=displayTime(pl.time);$("skiAlt").textContent=alt;$("skiProgress").textContent=pl.run+" · "+Math.round(pl.progress/pl.route.len*100)+" % · "+(Math.abs(pl.offset)>15?"Hors-piste":"Piste damée");$("toolStatus").textContent="SKI · "+Math.round(pl.route.len-pl.progress)+" m restants";}}
 const codes={ArrowUp:"up",KeyW:"up",KeyZ:"up",ArrowDown:"down",KeyS:"down",ArrowLeft:"left",KeyA:"left",KeyQ:"left",ArrowRight:"right",KeyD:"right",Space:"jump",ShiftLeft:"sprint",ShiftRight:"sprint"};
-window.addEventListener("keydown",e=>{if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||e.metaKey||e.ctrlKey||e.altKey)return;if(pl&&codes[e.code]){e.preventDefault();keys.add(codes[e.code])}if(!e.repeat&&e.code==="KeyC")notice(view.camera());if(pl&&!e.repeat&&e.code==="KeyE"&&mode==="explore")toggleClimb();if(pl&&e.code==="Escape")stopPlay();if(pl&&e.code==="KeyR"&&mode==="ski")$("startSki").click()});
+window.addEventListener("keydown",e=>{if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||e.metaKey||e.ctrlKey||e.altKey)return;if(!pl&&mode==="ski"&&e.code==="KeyB"&&!e.repeat){$("boardLift").click();return}
+if(pl&&codes[e.code]){e.preventDefault();keys.add(codes[e.code])}if(pl?.trip&&e.code!=="Escape"){
+ if(!e.repeat&&e.code==="Enter"&&pl.trip.stage==="summit"&&pl.trip.runs.length&&e.target.tagName!=="BUTTON"){e.preventDefault();$("leaveLift").click()}
+ if(!e.repeat&&e.code==="KeyF"&&pl.trip.stage!=="summit")$("fastLift").click();
+ if(!e.repeat&&e.code==="KeyC")$("lookAhead").click();
+ return;
+}if(!e.repeat&&e.code==="KeyC")notice(view.camera());if(pl&&!e.repeat&&e.code==="KeyE"&&mode==="explore")toggleClimb();if(pl&&e.code==="Escape")stopPlay();if(pl&&e.code==="KeyR"&&mode==="ski")$("startSki").click()});
 window.addEventListener("keyup",e=>{if(codes[e.code])keys.delete(codes[e.code])});window.addEventListener("blur",()=>{keys.clear();pointerKeys.clear()});document.addEventListener("visibilitychange",()=>{keys.clear();pointerKeys.clear();tickLast=0});
 for(const b of document.querySelectorAll("[data-key]")){b.addEventListener("pointerdown",e=>{e.preventDefault();b.setPointerCapture(e.pointerId);if(b.dataset.key==="jump"&&mode==="explore"){toggleClimb();return}pointerKeys.set(e.pointerId,b.dataset.key);b.classList.add("held")});for(const ev of["pointerup","pointercancel","lostpointercapture"])b.addEventListener(ev,e=>{pointerKeys.delete(e.pointerId);b.classList.remove("held")})}
 const map=$("map"),ctx=map.getContext("2d"),base=document.createElement("canvas");base.width=map.width;base.height=map.height;const bc=base.getContext("2d");
@@ -153,8 +293,8 @@ map.addEventListener("pointerup",e=>{if(pl)return;const r=map.getBoundingClientR
 function fallback(canvas){let c=canvas.cloneNode(true);canvas.replaceWith(c);const cx=c.getContext("2d");let focus={x:0,z:0},range=28000;return{recenter(p,z){focus={x:p.x,z:p.z};range=z||6000},overview(){focus={x:0,z:0};range=28000},zoom(f){range=A.clamp(range*f,220,49000)},rotate(){},pan(dx,dy){focus.x-=dx*range/c.clientWidth;focus.z-=dy*range/c.clientWidth},camera(){return "Vue carte 2D"},setActive(){},draft(){},sync(){},pick(x,y){const r=c.getBoundingClientRect(),scale=c.clientWidth/range;return{x:focus.x+(x-r.left-r.width/2)/scale,z:focus.z+(y-r.top-r.height/2)/scale}},render(state,mode,p){const w=c.clientWidth,h=c.clientHeight;if(c.width!==w||c.height!==h){c.width=w;c.height=h}if(p){focus={x:p.x,z:p.z};range=1000}let scale=w/range;cx.fillStyle="#172f40";cx.fillRect(0,0,w,h);cx.drawImage(mode==="explore"?base:map,w/2+(-A.W/2-focus.x)*scale,h/2+(-A.L/2-focus.z)*scale,A.W*scale,A.L*scale);if(p){cx.fillStyle="#ff5a37";cx.beginPath();cx.arc(w/2,h/2,7,0,7);cx.fill()}}}}
 try{view=makeAlpineView($("scene"))}catch(e){console.warn("Mode 2D de secours",e);view=fallback($("scene"));$("renderState").textContent="Carte 2D"}
 $("liveCam").onclick=()=>notice(view.camera());
-let drag=null;function bindCanvas(){const canvas=$("scene");canvas.addEventListener("pointerdown",e=>{if(pl&&mode!=="explore")return;canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,move:0,pan:e.shiftKey||e.button===2}});canvas.addEventListener("pointermove",e=>{if(!drag)return;let dx=e.clientX-drag.lastX,dy=e.clientY-drag.lastY;drag.move+=Math.hypot(dx,dy);if(pl){pl.heading-=dx*.005;pl.pitch=A.clamp(pl.pitch+dy*.004,-.92,.92)}else if(drag.move>5){if(drag.pan)view.pan(dx,dy);else view.rotate(dx,dy)}drag.lastX=e.clientX;drag.lastY=e.clientY});canvas.addEventListener("pointerup",e=>{if(!drag)return;if(!pl&&drag.move<8)selectPoint(view.pick(e.clientX,e.clientY));drag=null});canvas.addEventListener("pointercancel",()=>drag=null);canvas.addEventListener("contextmenu",e=>e.preventDefault());canvas.addEventListener("wheel",e=>{if(!pl){e.preventDefault();view.zoom(Math.exp(e.deltaY*.0015))}},{passive:false});}bindCanvas();
-function frame(now){const dt=tickLast?Math.min((now-tickLast)/1000,.065):.016;tickLast=now;time+=dt;if(pl){if(mode==="explore")walk(dt);else ski(dt);if(now-hudLast>110){hud();hudLast=now}}
+let drag=null;function bindCanvas(){const canvas=$("scene");canvas.addEventListener("pointerdown",e=>{if(pl&&!pl.trip&&mode!=="explore")return;canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,move:0,pan:e.shiftKey||e.button===2}});canvas.addEventListener("pointermove",e=>{if(!drag)return;let dx=e.clientX-drag.lastX,dy=e.clientY-drag.lastY;drag.move+=Math.hypot(dx,dy);if(pl){pl.heading-=dx*.005;pl.pitch=A.clamp(pl.pitch+dy*.004,-.92,.92)}else if(drag.move>5){if(drag.pan)view.pan(dx,dy);else view.rotate(dx,dy)}drag.lastX=e.clientX;drag.lastY=e.clientY});canvas.addEventListener("pointerup",e=>{if(!drag)return;if(!pl&&drag.move<8)selectPoint(view.pick(e.clientX,e.clientY));drag=null});canvas.addEventListener("pointercancel",()=>drag=null);canvas.addEventListener("contextmenu",e=>e.preventDefault());canvas.addEventListener("wheel",e=>{if(!pl){e.preventDefault();view.zoom(Math.exp(e.deltaY*.0015))}},{passive:false});}bindCanvas();
+function frame(now){const elapsed=tickLast?Math.min((now-tickLast)/1000,.25):.016,dt=Math.min(elapsed,.065);tickLast=now;time+=dt;if(pl){if(pl.trip)travel(dt,elapsed);else if(mode==="explore")walk(dt);else ski(dt);if(now-hudLast>110){hud();hudLast=now}}
 if(mapDirty||now-mapTime>450){mapDraw();mapTime=now}
 try{view.render(s,mode,pl,time,dt)}catch(e){console.warn("Rendu indisponible",e);$("renderState").textContent="Carte 2D";view=fallback($("scene"));view.sync(s,mode);bindCanvas();}
 requestAnimationFrame(frame)}

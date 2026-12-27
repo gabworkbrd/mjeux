@@ -66,3 +66,15 @@ body.playing #climbToggle{width:100%;margin-bottom:5px}
  body:not(.playing) .left{top:62px;bottom:51px}
  body:not(.playing) .left h1,#subtitle{display:none}
 }
+
+.boarding{background:#1b3d4d;padding:12px;border-radius:12px;margin-bottom:12px}
+.boarding label{font-weight:bold}
+.boarding select,#summitRuns{width:100%;margin:6px 0}
+#liftHint{font-size:12px;line-height:1.4;color:#d0e7ea}
+#boardLift,#allLifts{margin-top:8px;width:100%}
+#rideControls{position:absolute;bottom:calc(68px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(380px,94vw);z-index:6;padding:12px;background:#092331e8;border:1px solid #ffffff38;border-radius:14px;font-size:13px}
+#rideControls progress{display:block;width:100%;height:8px;accent-color:#86ffdd;margin:8px 0}
+#rideControls button{min-height:40px}
+.riding #liveCam,.riding #notice{display:none}
+.riding #scene{touch-action:none}
+@media(max-height:480px){#rideControls{bottom:9px;width:min(350px,62vw);padding:7px}.riding #toolStatus{display:none}.riding #bottom{justify-content:flex-end}}

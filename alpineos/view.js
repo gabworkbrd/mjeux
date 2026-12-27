@@ -83,8 +83,10 @@ for(let i=0;i<corners.count;i++){
 }
 shard.computeVertexNormals();
 const granite=new T.MeshStandardMaterial({roughness:.96,flatShading:true});
+const rockShader=mat.onBeforeCompile;
+const piste=pisteFinish(T,A,mat);
 granite.onBeforeCompile=shader=>{
- mat.onBeforeCompile(shader);
+ rockShader(shader);
  shader.vertexShader=shader.vertexShader.replace("modelMatrix*vec4(position,1.)","modelMatrix*instanceMatrix*vec4(position,1.)");
  shader.fragmentShader=shader.fragmentShader.replace("#include <roughnessmap_fragment>",`
   vec3 rockP=vTerrainWorld*vec3(1.6,4.7,1.6);
@@ -188,15 +190,22 @@ const marker=new T.Mesh(new T.OctahedronGeometry(1.75),new T.MeshBasicMaterial({
 scene.add(marker);
 const spray=new T.InstancedMesh(new T.IcosahedronGeometry(.05),white,56);
 spray.frustumCulled=false;scene.add(spray);
+const hanging=new T.Group();scene.add(hanging);
+for(const side of [-1,1]){
+ const ski=skis[side<0?0:1].clone();
+ ski.position.set(side*.18,-1.59,-.64);ski.rotation.x=.14;hanging.add(ski);
+ object(new T.BoxGeometry(.2,.52,.23),dark,side*.18,-1.23,-.56,hanging);
+ object(new T.BoxGeometry(.21,.22,.57),dark,side*.18,-.99,-.29,hanging);
+}
 scene.add(player);player.visible=false;
 function clear(group){while(group.children.length){const o=group.children.pop();o.traverse(c=>{if(c.isInstancedMesh)c.dispose();if(c.geometry)c.geometry.dispose();if(c.material&&c.material!==mat)c.material.dispose()});}}
 const m=(color,roughness=.8)=>new T.MeshStandardMaterial({color,roughness});
 const lineColor={Verte:0x21c77b,Bleue:0x258cf9,Rouge:0xe64b58,Noire:0x141d2e};
 function linePoints(points,dy=2){const arr=[];for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],n=Math.max(2,Math.ceil(A.dist(a,b)/20));for(let j=i===1?0:1;j<=n;j++){let x=A.lerp(a.x,b.x,j/n),z=A.lerp(a.z,b.z,j/n);arr.push(v(x,A.alt(x,z)+dy,z))}}return arr;}
-function pathMesh(points,group,color,width=14){const lines=linePoints(points),verts=[],idx=[];for(let i=0;i<lines.length;i++){let a=lines[Math.max(0,i-1)],b=lines[Math.min(lines.length-1,i+1)],dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1;let p=lines[i];for(let side of [-1,1]){let x=p.x+dz/l*width*side,z=p.z-dx/l*width*side;verts.push(x,A.alt(x,z)+3,z)}if(i){let j=2*i;idx.push(j-2,j-1,j,j,j-1,j+1)}}const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(verts,3));g.setIndex(idx);g.computeVertexNormals();let mesh=new T.Mesh(g,new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:.86,transparent:true,opacity:.83}));mesh.receiveShadow=true;mesh.userData.ribbon=true;group.add(mesh);return lines;}
+function pathMesh(points,group,color,width=14){const lines=linePoints(points),verts=[],idx=[];for(let i=0;i<lines.length;i++){let a=lines[Math.max(0,i-1)],b=lines[Math.min(lines.length-1,i+1)],dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1;let p=lines[i];for(let side of [-1,1]){let x=p.x+dz/l*width*side,z=p.z-dx/l*width*side;verts.push(x,A.alt(x,z)+3,z)}if(i){let j=2*i;idx.push(j-2,j-1,j,j,j-1,j+1)}}const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(verts,3));g.setIndex(idx);g.computeVertexNormals();let mesh=new T.Mesh(g,new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:.86,transparent:true,opacity:.83}));mesh.receiveShadow=true;group.add(mesh);return lines;}
 const {building,lift,lines:chairs}=alpineResort(T,A,buildings,liftGroup);
 let lastKey="",dirty=true,lastRenderTime=0,lastActive=false;
-function sync(s,mode){const key=JSON.stringify(s.items)+"|"+mode;if(key!==lastKey){dirty=true;lastKey=key;clear(buildings);clear(trailGroup);clear(liftGroup);chairs.length=0;buildings.visible=trailGroup.visible=liftGroup.visible=mode!=="explore";if(mode!=="explore"){for(const i of s.items){if(i.kind==="piste"&&i.points.length>1){let p=pathMesh(i.points,trailGroup,lineColor[i.level]||lineColor.Bleue,16);const posts=new T.InstancedMesh(new T.CylinderGeometry(.10,.075,2.3,6),m(lineColor[i.level]),2*Math.ceil(p.length/3));
+function sync(s,mode){const key=JSON.stringify(s.items)+"|"+mode;if(key!==lastKey){dirty=true;lastKey=key;piste.rebuild(mode==="explore"?[]:s.items);clear(buildings);clear(trailGroup);clear(liftGroup);chairs.length=0;buildings.visible=trailGroup.visible=liftGroup.visible=mode!=="explore";if(mode!=="explore"){for(const i of s.items){if(i.kind==="piste"&&i.points.length>1){let p=linePoints(i.points);const posts=new T.InstancedMesh(new T.CylinderGeometry(.10,.075,2.3,6),m(lineColor[i.level]),2*Math.ceil(p.length/3));
  let count=0;
  for(let j=0;j<p.length;j+=3){
   const r=p[j],dir=p[Math.min(j+1,p.length-1)].clone().sub(p[Math.max(0,j-1)]);
@@ -221,16 +230,18 @@ function pick(x,y){const r=canvas.getBoundingClientRect();ndc.set((x-r.left)/r.w
 const labels=A.places.map(p=>{const el=document.createElement("span");el.className="maplabel";el.textContent=p.name;$("maplabels").append(el);return{p,el}});
 function labelUpdate(active){if(active)return;for(const {p,el} of labels){let q=world(p);q.y+=50;q.project(camera);el.hidden=range<200||q.z>1||q.z<0||Math.abs(q.x)>1||Math.abs(q.y)>1;el.style.left=((q.x+1)*50)+"%";el.style.top=((1-q.y)*50)+"%"}}
 function render(s,mode,pl,time,dt){const wanted=mode==="explore"?"summer":"winter";if(wanted!==season){season=wanted;closeTrees.material.color.setHex(season==="winter"?0xbcd1d7:0x476654);dirty=true;terrainColors(season);snowTree.visible=season==="winter";scene.background=new T.Color(season==="winter"?0x9bc7e6:0x87bce1)}
-const active=!!pl;talus.visible=active;sun.castShadow=active||range<450;
-if(active!==lastActive){for(const o of trailGroup.children)if(o.userData.ribbon)o.visible=!active;lastActive=active;dirty=true;detailCell="";for(const g of[closeRocks,closeTrees,closeTrunks])g.visible=active;}
+const active=!!pl;hanging.visible=pl?.trip?.stage==="ride";talus.visible=active;sun.castShadow=active||range<450;
+if(active!==lastActive){lastActive=active;dirty=true;detailCell="";for(const g of[closeRocks,closeTrees,closeTrunks])g.visible=active;}
 if(!active&&!dirty&&(!(chairs.length||visitorGroup.children.length)||time-lastRenderTime<.14))return;
 dirty=false;lastRenderTime=time;detail.value=active||range<1600?1:0;spray.visible=false;marker.visible=false;
-tracks.visible=active&&mode==="ski";
+piste.scale.value=active?0:C((range-140)/510,0,1);
+tracks.visible=active&&!pl.trip&&mode==="ski";
 racer.root.visible=tracks.visible&&viewMode!==1;
-player.visible=active&&(mode!=="ski"||viewMode===1);
+player.visible=active&&!pl.trip&&(mode!=="ski"||viewMode===1);
 for(const o of player.children)o.visible=viewMode!==1;
 skis.forEach(x=>x.visible=mode==="ski");
-if(pl){detailNear(pl,s,mode);const groundY=A.alt(pl.x,pl.z),py=groundY+(pl.air||0);player.position.set(pl.x,py,pl.z);const skiing=mode==="ski",edge=pl.edge||0;
+if(pl){detailNear(pl,s,mode);const groundY=A.alt(pl.x,pl.z),py=groundY+(pl.air||0);player.position.set(pl.x,py,pl.z);const skiing=mode==="ski"&&!pl.trip,edge=pl.edge||0;
+if(pl.trip){player.visible=false;}
 if(pl.goal&&!pl.won){
  marker.visible=true;marker.position.copy(world(pl.goal));marker.position.y+=3+Math.sin(time*2)*.28;
 }else marker.visible=false;
@@ -259,7 +270,16 @@ if(skiing&&!pl.air&&pl.speed>4&&(Math.abs(edge)>.15||pl.braking)){
  }
  spray.instanceMatrix.needsUpdate=true;
 }
-if(skiing){
+if(pl.trip){
+ const {stage,eye}=pl.trip;
+ const seated=stage==="ride";
+ // The seat hanger is central. Offset the eye to the right-hand passenger.
+ const right=seated?.58:0;
+ camera.position.set(pl.x+right*Math.cos(pl.trip.line.heading),eye,pl.z+right*Math.sin(pl.trip.line.heading));
+ hanging.position.copy(camera.position);hanging.rotation.set(.03*Math.sin(time*1.6),-pl.trip.line.heading,0,"YXZ");
+ camera.rotation.set(pl.pitch, -pl.heading,0,"YXZ");
+ camera.fov=78;camera.updateProjectionMatrix();
+}else if(skiing){
  const first=viewMode===1,wide=viewMode===2,speed=pl.speed/36;
  const dist=first?.09:wide?6.75:4.08+.68*speed;
  const aim=pl.heading-(pl.carve||0)*(first?.16:.32);
