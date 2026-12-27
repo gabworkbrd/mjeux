@@ -14,7 +14,7 @@ $("pulse").textContent=s.visitors+" visiteurs   ·   "+k.km.toFixed(1)+" km   ·
 $("goal").textContent=!k.villages?"1 / 3   Fonde ton village sur une pente douce":!k.lifts?"2 / 3   Place un télésiège près du village":!k.connected?"3 / 3   Relie les gares par une descente":"Domaine relié · "+k.connected+" liaison(s) · Développe les services";
 $("money").textContent=money(s.cash);$("profit").textContent="Jour "+s.day+" · "+(s.day===1?"Fondation":(s.profit>=0?"+":"")+money(s.profit)+" / jour");$("profit").style.color=s.profit<0?"#f7b19e":"";$("visitors").textContent=fmt.format(s.visitors);$("km").textContent=k.km.toFixed(1)+" km";$("snow").textContent=s.snow+" %";$("beds").textContent=fmt.format(k.beds);$("itemCount").textContent=s.items.length;$("priceValue").textContent=s.price+" €";$("stationName").value=s.name;
 const old=$("runSelect").value;$("runSelect").replaceChildren();const runs=s.items.filter(i=>i.kind==="piste");if(!runs.length){let o=el("option","Aucune piste construite");o.value="";$("runSelect").append(o)}else for(const i of runs){let o=el("option",i.name+" · "+i.level);o.value=i.id;$("runSelect").append(o)}if(runs.some(i=>i.id===old))$("runSelect").value=old;$("startSki").disabled=!runs.length;
-$("inventory").replaceChildren();for(const i of s.items){const r=el("div",undefined,"inventoryrow"),t=el("span",i.name+(i.kind==="piste"?" · "+i.level:"")),zoom=el("button","Voir"),remove=el("button","×");zoom.title="Recentrer";zoom.onclick=()=>view.recenter(i.points[0],1600);remove.title="Démolir (rembourse 35 %)";remove.onclick=()=>{if(confirm("Démolir "+i.name+" ? Récupération de 35 % du prix.")){A.remove(s,i.id);changed();}};r.append(t,zoom,remove);$("inventory").append(r)}
+$("inventory").replaceChildren();for(const i of s.items){const r=el("div",undefined,"inventoryrow"),t=el("span",i.name+(i.kind==="piste"?" · "+i.level:"")),zoom=el("button","Voir"),remove=el("button","×");zoom.title="Recentrer";zoom.onclick=()=>view.recenter(i.points[0],i.kind==="lift"?85:i.kind==="piste"?380:105);remove.title="Démolir (rembourse 35 %)";remove.onclick=()=>{if(confirm("Démolir "+i.name+" ? Récupération de 35 % du prix.")){A.remove(s,i.id);changed();}};r.append(t,zoom,remove);$("inventory").append(r)}
 $("discoverText").textContent=s.discovered.length+" / "+A.places.length+" lieux découverts";$("discovered").replaceChildren(...s.discovered.map(x=>el("div","✓ "+x,"hint good")));mapDirty=true;view?.sync(s,mode);save()}
 function tab(build){
  $("worksPane").hidden=!build;$("booksPane").hidden=build;
@@ -38,7 +38,7 @@ function selectPoint(p){if(!p||!A.within(p))return;$("cursorInfo").textContent=M
 else if(tool==="lift"){if(points.length>=2)points=[];points.push(p)}else points=[p];
 updateDraft();}
 for(const [kind,k] of Object.entries(A.kinds)){const b=el("button",undefined,"build");b.dataset.kind=kind;b.append(el("b",labels[kind]),el("small",(kind==="piste"||kind==="lift"?"Dès ":"")+money(k.cost)));b.onclick=()=>setTool(kind);$("buildgrid").append(b)}
-$("finish").onclick=()=>{if(!tool)return;const r=A.build(s,tool,points,$("itemName").value);if(r.error){notice(r.error);return}notice("Construction terminée · "+money(r.cost));let p=points[0];setTool(null);changed();view.recenter(p,Math.max(500,r.len?Math.min(r.len*1.6,5500):850));};
+$("finish").onclick=()=>{if(!tool)return;const r=A.build(s,tool,points,$("itemName").value);if(r.error){notice(r.error);return}notice("Construction terminée · "+money(r.cost));let p=points[0];setTool(null);changed();view.recenter(p,r.len?Math.min(r.len*1.4,5500):125);};
 $("cancel").onclick=()=>setTool(null);$("nextDay").onclick=()=>{const r=A.nextDay(s);notice(r.visitors?fmt.format(r.visitors)+" visiteurs · "+(r.profit>=0?"+":"")+money(r.profit):"Aucun visiteur : relie un village à une remontée et une piste descendante.");changed()};
 $("auto").onclick=()=>{auto=!auto;$("auto").textContent=auto?"Ⅱ Pause":"▶ Auto";clearInterval(autoId);if(auto)autoId=setInterval(()=>$("nextDay").click(),2300)};
 $("price").value=s.price;$("price").oninput=e=>{s.price=Number(e.target.value);$("priceValue").textContent=s.price+" €";save()};$("stationName").onchange=e=>{s.name=e.target.value.trim()||"Ma station";save()};
@@ -98,17 +98,38 @@ function walk(dt){let turn=Number(down("right"))-Number(down("left")),mv=Number(
 let speed=mv===0?0:pl.climb?.95:down("sprint")?5.3:2.25; if(slope>max)speed=0;if(mv&&pl.stamina<1)speed*=.2;if(slope>.3)speed*=.6;let nx=A.clamp(pl.x+dx*speed*dt,-A.W/2+20,A.W/2-20),nz=A.clamp(pl.z+dz*speed*dt,-A.L/2+20,A.L/2-20),change=A.alt(nx,nz)-A.alt(pl.x,pl.z);pl.gain+=Math.max(0,change);pl.stamina=A.clamp(pl.stamina+(mv?-(pl.climb?.95:.16)*dt-Math.max(0,change)*.055:2.5*dt),0,100);pl.x=nx;pl.z=nz;pl.speed=speed;pl.time+=dt;
 for(const p of A.places)if(A.dist(pl,p)<180&&!s.discovered.includes(p.name)){s.discovered.push(p.name);notice("Découverte : "+p.name);update();}}
 function ski(dt){const r=pl.route,p=routePoint(r,pl.progress),steer=Number(down("right"))-Number(down("left")),schuss=down("up"),brake=down("down");
-const a=A.alt(pl.x,pl.z),q=routePoint(r,Math.min(r.len,pl.progress+18));
-const grade=(a-A.alt(q.x+pl.x-p.x,q.z+pl.z-p.z))/Math.max(1,A.dist(p,q)),off=Math.abs(pl.offset)>15;
-pl.speed=A.clamp(pl.speed+(9.81*grade/Math.hypot(1,grade)+.85*(schuss?1:.15)-.0058*pl.speed*pl.speed-(off?1.5:.25)-(brake?10:0))*dt,brake?0:1.6,37);
-pl.edge=(pl.edge||0)+(steer-(pl.edge||0))*(1-Math.exp(-dt*(pl.air?1:6)));
-pl.braking=brake;pl.speed*=Math.exp(-Math.abs(pl.edge)*.052*dt);
-pl.offset=A.clamp(pl.offset+pl.edge*pl.speed*dt*.56-(steer?0:pl.offset*dt*.27),-28,28);pl.progress=Math.min(r.len,pl.progress+Math.max(0,pl.speed*dt*Math.cos(pl.edge*.55)/Math.hypot(1,grade)));
-const n=routePoint(r,pl.progress);const far=routePoint(r,Math.min(r.len,pl.progress+10)),back=routePoint(r,Math.max(0,pl.progress-10));
+// Versant's edging, tuck and drag operate in the local frame of the drawn run.
+const blend=k=>1-Math.exp(-k*dt);
+pl.tuck=(pl.tuck||0)+(Number(schuss&&!brake)-(pl.tuck||0))*blend(7);
+pl.brake=(pl.brake||0)+(Number(brake)-(pl.brake||0))*blend(10);
+pl.edge=(pl.edge||0)+(steer-(pl.edge||0))*blend(9);
+pl.braking=brake;
+pl.impact=Math.max(0,(pl.impact||0)-dt*3.1);
+const soft=A.clamp((Math.abs(pl.offset)-14)/5,0,1);
+const guide=Math.atan2(-pl.offset,9+pl.speed*.34);
+const target=pl.edge*(1.04-.18*pl.tuck)+(1-Math.abs(pl.edge))*guide*.78;
+pl.carve=(pl.carve||0)+(target-(pl.carve||0))*blend(pl.air?1:3.7+pl.brake);
+const [gx,gz]=A.gradient(pl.x,pl.z,1.2);
+const grade=A.clamp(gz*Math.cos(pl.heading)-gx*Math.sin(pl.heading),-1.6,1.6);
+if(!pl.air){
+ const drag=(.0059-.00255*pl.tuck+.0033*soft+.004*Math.abs(pl.edge))*pl.speed**2;
+ const acc=9.81*grade/Math.hypot(1,grade)-.32-.46*soft+1.2*pl.tuck-drag-12*pl.brake;
+ pl.speed=A.clamp(pl.speed+acc*dt,brake?0:Math.min(2.6,pl.speed+dt*1.65),39);
+}
+const distance=pl.speed*dt/Math.hypot(1,grade);
+pl.offset=A.clamp(pl.offset+Math.sin(pl.carve)*distance,-32,32);
+pl.progress=Math.min(r.len,pl.progress+distance*Math.cos(pl.carve));
+const n=routePoint(r,pl.progress),radius=9+.3*pl.speed;
+const far=routePoint(r,Math.min(r.len,pl.progress+radius)),back=routePoint(r,Math.max(0,pl.progress-radius));
 const axis=Math.atan2(far.x-back.x,back.z-far.z);
-pl.x=A.clamp(n.x+Math.cos(axis)*pl.offset,-A.W/2+20,A.W/2-20);pl.z=A.clamp(n.z+Math.sin(axis)*pl.offset,-A.L/2+20,A.L/2-20);const angle=axis+pl.edge*.50,diff=Math.atan2(Math.sin(angle-pl.heading),Math.cos(angle-pl.heading));pl.heading+=diff*Math.min(1,dt*6);
-if(down("jump")&&!pl.air&&pl.speed>3){pl.vAir=4.2;pl.air=.01;keys.delete("jump")}
-if(pl.air){pl.vAir-=9.81*dt;pl.air+=pl.vAir*dt;if(pl.air<=0){pl.air=pl.vAir=0;}}
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+pl.axis=(pl.axis??axis)+wrap(axis-(pl.axis??axis))*blend(12);
+pl.x=A.clamp(n.x+Math.cos(pl.axis)*pl.offset,-A.W/2+20,A.W/2-20);
+pl.z=A.clamp(n.z+Math.sin(pl.axis)*pl.offset,-A.L/2+20,A.L/2-20);
+pl.heading+=wrap(pl.axis+pl.carve-pl.heading)*blend(12);
+if(down("jump")&&!pl.air&&!pl.held&&pl.speed>3){pl.vAir=4.6+.041*pl.speed;pl.air=.01}
+pl.held=down("jump");
+if(pl.air){pl.vAir-=9.81*dt;pl.air+=pl.vAir*dt;if(pl.air<=0){pl.impact=1;pl.air=pl.vAir=0}}
 pl.time+=dt;pl.top=Math.max(pl.top,pl.speed);if(pl.progress>=r.len){endSki();}}
 function hud(){if(!pl)return;
 if(pl.goal){
