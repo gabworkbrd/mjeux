@@ -57,6 +57,7 @@ function map(c,follow){
 function fallback(){
  $('view').hidden=true;$('rescue').hidden=false;
  $('camera').hidden=true;
+ $("quality").hidden=true;
  draw=null;
 }
 try{draw=wilderness($('view'),game)}catch(e){console.warn('Vue carte',e);fallback()}
