@@ -7,7 +7,7 @@ function wilderness(canvas,game){
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
  const vec=(...args)=>new T.Vector3(...args),color=n=>new T.Color(n);
  let seed=713;const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
- const temp=new T.Object3D(),cube=new T.BoxGeometry(),rock=new T.DodecahedronGeometry(1,0);
+ const temp=new T.Object3D(),cube=new T.BoxGeometry();
  const lam=o=>new T.MeshLambertMaterial(o);
  function mesh(geo,mat,parent=scene){
   const o=new T.Mesh(geo,mat);o.receiveShadow=o.castShadow=true;parent.add(o);return o
@@ -61,7 +61,7 @@ function wilderness(canvas,game){
   return 24+smooth(111,270,r)*(33+54*noise(x*.009,z*.009)+ridge*31+26*sin(a*8+2)+23*sin(a*17+1.2))+noise(x*.09,z*.09)*13+noise(x*.23,z*.23)*4;
  }
  function land(far){
-  const size=far?1030:340,n=far?(small?150:230):(small?250:310);
+  const size=far?1030:340,n=far?(small?150:230):340;
   const g=new T.PlaneGeometry(size,size,n,n);g.rotateX(-PI/2);
   const p=g.attributes.position,paint=[],data=[];
   for(let i=0;i<p.count;i++){
@@ -100,7 +100,12 @@ function wilderness(canvas,game){
     #include <color_fragment>
     vec2 uv=w.xz*.129+w.y*.031;
     vec3 mud=texture2D(dirtMap,uv).rgb;
-    float detail=texture2D(stoneMap,w.xz*.16+w.y*.055).b;
+    vec3 weights=abs(normalize(cross(dFdx(w),dFdy(w))));
+    weights*=weights;
+    float detail=dot(weights,vec3(texture2D(stoneMap,w.zy*.27).b,
+     texture2D(stoneMap,w.xz*.19).b,texture2D(stoneMap,w.xy*.27).b));
+    float grains=texture2D(dirtMap,w.xz*.86).g;
+    diffuseColor.rgb*=mix(.53+.94*grains,1.,smoothstep(8.,39.,distance(w,cameraPosition)));
     float rut=1.-smoothstep(.12,.41,abs(road.x-.86+.12*sin(w.z*.63)));
     diffuseColor.rgb*=mix(.44+1.4*detail,.55+1.1*mud.b,road.y);
     diffuseColor.rgb*=1.-rut*.33*road.y;
@@ -110,7 +115,41 @@ function wilderness(canvas,game){
   const m=mesh(g,mat);m.castShadow=false;
  }
  land(true);land(false);
- const bark=batch(scene,new T.CylinderGeometry(.47,1,1,6));
+ // Tileable relief fields. Red drives value, green roughness, finite differences supply normals.
+ function surface(kind){
+  const n=256,values=new Float32Array(n*n),rgb=new Uint8Array(n*n*4),norm=rgb.slice();
+  function tile(u,v,a,b){
+   const x=u*a,z=v*b;
+   return mix(mix(noise(x,z),noise(x-a,z),u),mix(noise(x,z-b),noise(x-a,z-b),u),v);
+  }
+  for(let i=0;i<n*n;i++){
+   const u=(i%n)/n,v=Math.floor(i/n)/n;
+   const fleck=noise(u*211,v*211)-.5,warp=tile(u,v,5,4)-.5;
+   const knot=hypot((u-.38)*2,v-.6),swirl=.052*Math.exp(-knot*15);
+   const vein=v+(kind==='pine'?.133:.046)*warp+swirl;
+   const seam=abs(sin(PI*(vein*13+tile(u,v,7,9))));
+   values[i]=kind==='pine'?.51+.35*warp+.11*sin(vein*PI*86)+.21*tile(u,v,9,130)-.36*Math.exp(-seam*9)-swirl*6+fleck*.12:
+    kind==='bark'?.16+.74*tile(u+.013*warp,v,47,5)+.23*tile(u,v,97,14)+fleck*.23:
+    .36+.56*warp+.32*tile(u,v,23,37)-.25*Math.exp(-seam*8)+.06*sin((vein+.09*warp)*PI*36)+fleck*.4;
+  }
+  for(let i=0;i<n*n;i++){
+   const f=values[i],j=i*4;
+   rgb.set([clamp(.17+f)*255,clamp(1.05-f*.36)*255,255,255],j);
+   const dx=values[i%256===255?i-255:i+1]-f,dy=values[(i+n)%values.length]-f;
+   const normal=vec(-dx*3,-dy*3,1).normalize();
+   norm.set([127+127*normal.x,127+127*normal.y,127+127*normal.z,255],j);
+  }
+  function map(data){
+   const t=new T.DataTexture(data,n,n);t.wrapS=t.wrapT=T.RepeatWrapping;
+   t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.needsUpdate=true;return t;
+  }
+  const albedo=map(rgb),mat=new T.MeshStandardMaterial({map:albedo,normalMap:map(norm),roughnessMap:albedo});
+  mat.onBeforeCompile=s=>s.fragmentShader=s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb *= pow(texture2D(map,vMapUv).rrr,vec3(1.65))*1.65;');
+  return mat;
+ }
+ const timber=surface('pine'),rind=surface('bark'),cliffMat=surface('gneiss');
+ rind.map.repeat.y=rind.normalMap.repeat.y=4;
+ const bark=batch(scene,new T.CylinderGeometry(.47,1,1,9),rind);
  const needles=texture('../vtt/fir.webp');needles.colorSpace=T.SRGBColorSpace;
  const treeGeo=new T.PlaneGeometry(1,1,1,14);treeGeo.translate(0,.5,0);
  for(let i=0;i<treeGeo.attributes.uv.count;i++){
@@ -126,32 +165,44 @@ function wilderness(canvas,game){
   const pine=chunks.get(k),angle=PI*random(),w=h*(.32+.14*random());
   const hue=t>.88?0xf6bc62:t>.5?0xa5cda9:0xe3edcb;
   for(let i=0;i<2;i++)pine(hue,x,y-.58,z,w,h,1,0,angle+i*PI/2);
-  bark(0x423128,x,y+h*.23,z,.19,h*.56,.2);
+  bark(0x71513b,x,y+h*.23,z,.14+h*.009,h*.61,.14+h*.009);
  }
  for(const b of chunks.values())b.end();bark.end();
- const cliffMat=lam({flatShading:true});
+ // Offset and shear successive rings, keeping the bedding almost horizontal.
+ function outcrop(seed){
+  const g=new T.CylinderGeometry(.67,.89,2,8,5),p=g.attributes.position;
+  for(let i=0;i<p.count;i++){
+   const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+   const k=.82+.48*noise(x*2+seed,z*2+y*.65)+.08*sin(y*11);
+   p.setXYZ(i,x*k+.18*y,y*.89+x*.16+.24*noise(x*3,z+seed),z*k-.12*y);
+  }
+  g.computeVertexNormals();return g;
+ }
  cliffMat.onBeforeCompile=s=>{
-  s.uniforms.stoneMap={value:granite};
-  s.vertexShader='varying vec3 stoneP;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nstoneP=(instanceMatrix*vec4(position,1.)).xyz;');
-  s.fragmentShader='uniform sampler2D stoneMap;varying vec3 stoneP;\n'+s.fragmentShader.replace('#include <color_fragment>',`
-   #include <color_fragment>
-   vec2 uv=stoneP.xz*.16+vec2(.054,.19)*stoneP.y;
-   float rock=texture2D(stoneMap,uv).b;
-   diffuseColor.rgb*=(.33+rock*1.38)*(.53+texture2D(stoneMap,uv*.26).b);
+  s.uniforms.granite={value:granite};
+  s.vertexShader='varying vec3 strata;\n'+s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nstrata=(instanceMatrix*vec4(position,1.)).xyz;');
+  s.fragmentShader='uniform sampler2D granite;varying vec3 strata;\n'+s.fragmentShader.replace('#include <map_fragment>', `
+   float veins=texture2D(map,vMapUv).r;
+   vec2 st=strata.xz*.39+strata.y*vec2(.17,.43);
+   float stone=texture2D(granite,st).b;
+   float tintNoise=texture2D(granite,st*.28).g;
+   diffuseColor.rgb*=mix(vec3(.48,.43,.38),vec3(1.09,1.08,1.05),tintNoise)*(.28+1.55*stone)*(.44+.86*veins);
   `);
  };
- const stones=batch(scene,rock,cliffMat);
- for(const {x,z,y,r} of V.stones)if(max(abs(x),abs(z))<=152)stones(0x95918b,x,y,z,r,r*(.54+random()*.59),r*.95,random(),random()*6,random());
+ const blocks=[7,23,51].map(i=>batch(scene,outcrop(i),cliffMat));
+ function stones(...args){blocks[Math.floor(random()*3)](...args)}
+ for(const {x,z,y,r} of V.stones)if(max(abs(x),abs(z))<=152)stones(0xa69b8a,x,y,z,r,r*(.54+random()*.59),r*.95,random()*.32,random()*6,random()*.28);
  for(let i=0;i<400;i++){
   const sign=random()<.5?-1:1,x=sign*(120+random()*25),z=random()*260-130;
   const h=5+random()*21;
   stones(0x978c7d,x,V.height(x,z),z,5+random()*6,h,5+random()*5,.15,random()*.5,sign*.17);
  }
- stones.end();
+ blocks.forEach(b=>b.end());
  const grassGeo=new T.BufferGeometry(),blades=[];
  for(let i=0;i<14;i++){
   let x=random()-.5,z=random()-.5,h=.35+random()*.78;
-  blades.push(x-.05,0,z,x+.05,0,z,x+.22,h,z+.17);
+  const a=i*2.4,dx=cos(a),dz=sin(a),width=.017+.012*h;
+  blades.push(x-width*dz,-.14,z+width*dx,x+width*dz,-.14,z-width*dx,x+.29*dx,h,z+.29*dz);
  }
  grassGeo.setAttribute('position',new T.Float32BufferAttribute(blades,3));grassGeo.computeVertexNormals();
  const grass=batch(scene,grassGeo,lam({side:T.DoubleSide}));
@@ -159,34 +210,86 @@ function wilderness(canvas,game){
  for(let i=0;i<20000;i++){
   let x=random()*184-92,z=random()*208-108,d=V.nearest(x,z).d;
   if(d>18||V.bank(x,z)<1.6)continue;
-  const y=V.height(x,z,d),h=.2+random()*.58;
-  if(d>2.9)grass(random()>.66?0xb8a04b:0x78903a,x,y-.11,z,h*1.6,h,h*1.6,0,random()*6);
+  if(d>3.1&&noise(x*.18,z*.18)>.58){
+   const r=.045+random()**3*.23;
+   gravel(random()<.5?0x998474:0x696359,x,V.height(x,z),z,r,r*.57,r*.81,.24,random()*6);
+  }
+  const y=V.height(x,z,d),h=.21+random()*.47;
+  if(d>2.9)grass(random()>.66?0xc0a465:0x829049,x,y-.11,z,h*1.6,h,h*1.6,0,random()*6);
   else if(random()<.49)gravel(0x887355,x,y+.025,z,h*.19,h*.08,h*.13,0,random()*6);
  }
  grass.end().castShadow=false;gravel.end().castShadow=false;
  // Mirror the distant bank at a lower resolution, then distort the reflection in world space.
  const rt=new T.WebGLRenderTarget(small?300:512,small?180:288),mirror=camera.clone();
- const waterGeo=new T.PlaneGeometry(330,54);waterGeo.rotateX(-PI/2);
+ const waterGeo=new T.PlaneGeometry(330,54,330,54);waterGeo.rotateX(-PI/2);
+ const depths=[],wp=waterGeo.attributes.position;
+ for(let i=0;i<wp.count;i++)depths.push(-V.height(wp.getX(i),wp.getZ(i)));
+ waterGeo.setAttribute('depth',new T.Float32BufferAttribute(depths,1));
+ const shoreline=[new T.Plane(vec(0,1,0),.02)];
  const water=mesh(waterGeo,new T.ShaderMaterial({
   uniforms:{...uniforms,reflection:{value:rt.texture},projector:{value:new T.Matrix4()},waves:{value:soil}},
-  vertexShader:`varying vec4 clip;varying vec3 w;uniform mat4 projector;void main(){w=position;clip=projector*vec4(w,1.);gl_Position=projectionMatrix*modelViewMatrix*vec4(w,1.);}`,
-  fragmentShader:`varying vec4 clip;varying vec3 w;uniform sampler2D reflection,waves;uniform float t,light;uniform vec3 sunDir;
+  vertexShader:`attribute float depth;varying float bed;varying vec4 clip;varying vec3 w;uniform mat4 projector;void main(){bed=depth;w=position;clip=projector*vec4(w,1.);gl_Position=projectionMatrix*modelViewMatrix*vec4(w,1.);}`,
+  fragmentShader:`varying float bed;varying vec4 clip;varying vec3 w;uniform sampler2D reflection,waves;uniform float t,light;uniform vec3 sunDir;
   void main(){
    vec2 uv=w.xz*vec2(.049,.19);
    vec2 ripple=texture2D(waves,uv+vec2(.089*t,.031*t)).rg+texture2D(waves,uv*1.73-vec2(.054*t,.01*t)).gr-1.;
+   ripple+=.13*vec2(sin(w.z*13.+w.x*2.+t*3.),sin(w.x*5.-w.z*7.+t*2.));
    vec3 eye=normalize(cameraPosition-w);
-   vec3 N=normalize(vec3(ripple.x*.27,1.,ripple.y*.31));
+   vec3 N=normalize(vec3(ripple.x*.19,1.,ripple.y*.24));
    vec3 refl=texture2D(reflection,clamp(clip.xy/clip.w*.5+.5+ripple*.042,.001,.999)).rgb;
-   float f=.23+.62*pow(1.-max(dot(eye,N),0.),3.);
+   float f=.14+.81*pow(1.-max(dot(eye,N),0.),3.);
    float spec=pow(max(dot(reflect(-eye,N),sunDir),0.),110.);
-   vec3 c=mix(vec3(.016,.19,.21)*(.48+light*.62),refl,f)+vec3(1.,.68,.30)*spec*light*3.;
-   gl_FragColor=vec4(c,1.);
+   vec3 pool=mix(vec3(.22,.31,.23),vec3(.009,.10,.126),smoothstep(.0,1.9,bed));
+   vec3 c=mix(pool*(.3+light*.78),refl,f)+vec3(1.,.68,.30)*spec*light*3.;
+   float foam=(1.-smoothstep(.0,.37,bed+sin(t*2.+w.x*4.)*.055))*smoothstep(-.06,.22,ripple.y);
+   gl_FragColor=vec4(mix(c,vec3(.7,.82,.78)*light,foam*.7),smoothstep(-.03,.39,bed)*.33+.67);
    #include <colorspace_fragment>
-  }`
+  }`,transparent:true
  }));
  water.receiveShadow=water.castShadow=false;
  // Expedition pickup, body and suspension are independent.
- const truck=group(),body=group(truck),B=batch(body),orange=0xd9591b,black=0x171c21,grey=0x52626b,cream=0xffda92;
+ // Clear coat and smoked glass sample the same changing sky and sun as the river.
+ function enamel(roughness,metalness,opacity=1){
+  const m=new T.MeshStandardMaterial({roughness,metalness,transparent:opacity<1,opacity,depthWrite:opacity===1});
+  m.onBeforeCompile=s=>{
+   Object.assign(s.uniforms,uniforms);
+   s.fragmentShader='uniform vec3 horizon,zenith,sunDir;uniform float light;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
+    vec3 R=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
+    vec3 env=mix(horizon,zenith,smoothstep(.02,.85,R.y))*smoothstep(-.05,.14,R.y);
+    env+=vec3(1.,.72,.4)*light*pow(max(0.,dot(R,sunDir)),64.)*1.6;
+    float rim=pow(1.-max(0.,dot(normal,normalize(vViewPosition))),4.);
+    outgoingLight+=env*(.12+rim*.74)*(1.-roughnessFactor);
+    #include <opaque_fragment>
+   `);
+  };
+  return m;
+ }
+ const truck=group(),body=group(truck),paint=batch(body,cube,enamel(.29,.26)),trim=batch(body,cube,enamel(.68,.13)),orange=0xec611c,black=0x171c21,grey=0x52626b,cream=0xffda92;
+ function B(c,...args){(c===orange?paint:trim)(c,...args)}
+ const glass=batch(body,cube,enamel(.09,.32,.32));
+ glass(0x456479,0,1.79,-.903,1.79,.69,.012,.31);
+ glass(0x526576,0,1.81,.788,1.8,.59,.016);
+ for(const side of [-1,1]){
+  glass(0x456479,side*.928,1.775,-.009,.013,.66,1.53);
+  B(black,side*.946,1.423,-.01,.087,.07,1.63);
+  B(black,side*.985,.96,.04,.019,.66,.017);
+  B(black,side*.987,.96,-.91,.019,.66,.017);
+  B(black,side*.987,.96,.81,.019,.66,.017);
+  B(grey,side*.986,.83,.03,.021,.061,1.61);
+  B(black,side*.52,1.49,-1.62,.24,.055,.59);
+  for(let i=0;i<5;i++)B(grey,side*.52,1.524,-1.8+i*.091,.22,.014,.021);
+  B(black,side*.78,1.26,-2.116,.44,.33,.09);
+  B(grey,side*.71,.541,-2.25,.17,.14,.12);
+  B(black,side*.74,1.31,2.095,.43,.45,.06);
+  B(cream,side*.83,1.28,2.156,.19,.038,.015);
+  B(black,side*.71,2.36,.04,.073,.29,1.38);
+  B(grey,side*.71,2.511,.04,.075,.022,1.38);
+ }
+ glass.end().castShadow=false;
+ for(const side of [-1,1]){
+  B(grey,side*.73,.56,1.37,.078,.52,.078,0,0,side*.32);
+  B(grey,side*.73,.56,-1.37,.078,.52,.078,0,0,side*.32);
+ }
  B(black,0,.55,0,1.84,.28,4.32);
  B(orange,0,.98,0,1.96,.67,4.14);
  B(orange,0,1.38,-1.47,1.93,.23,1.1);
@@ -199,7 +302,7 @@ function wilderness(canvas,game){
  B(black,0,1.33,2.1,1.55,.09,.045);
  B(cream,0,.92,2.1,.49,.16,.055);
  for(let i=-2;i<=2;i++)B(black,i*.067,.94,2.14,.029,.083,.01);
- B(black,0,1.39,-.87,1.9,.22,.4);
+ B(black,0,1.36,-.977,1.9,.22,.256);
  B(0x35403e,0,2.36,.04,1.73,.27,1.34);
  for(let i=-3;i<=3;i++)B(black,i*.24,2.19,-.11,.06,.08,1.68);
  for(const side of [-1,1]){
@@ -227,8 +330,12 @@ function wilderness(canvas,game){
  B(0x997042,.01,1.55,1.26,.57,.42,.57);
  B(black,.01,1.55,1.26,.60,.1,.60);
  B(black,-.99,1.96,.87,.05,1.52,.05);
- B.end();
- const wheelMat=lam({color:0x171b20}),rims=lam({color:0xb0a796});
+ B(black,0,1.54,2.09,.39,.09,.04);
+ B(grey,0,.74,2.27,.91,.06,.12);
+ B(black,0,1.40,-.954,1.81,.24,.22);
+ B(grey,0,1.449,-.839,1.68,.016,.018);
+ paint.end();trim.end();
+ const wheelMat=new T.MeshStandardMaterial({color:0x15191b,roughness:.93}),rims=enamel(.34,.56);
  function tire(parent,spare){
   const root=group(parent);
   const tire=mesh(new T.CylinderGeometry(.455,.455,.35,24),wheelMat,root);
@@ -238,9 +345,11 @@ function wilderness(canvas,game){
   const lugs=batch(root);
   for(let i=0;i<23;i++){
    const a=i*2*PI/23;
-   lugs(0x25282a,0,.451*cos(a),.451*sin(a),.39,.055,.086,a,0,0);
+   for(const j of [-1,1])lugs(0x26292a,j*.092,.451*cos(a),.451*sin(a),.195,.059,.089,a,j*.26,0);
   }
   for(let j of [-1,1]){
+   const ring=mesh(new T.TorusGeometry(.322,.021,5,28),wheelMat,root);
+   ring.rotation.y=PI/2;ring.position.x=j*.17;
    lugs(black,.198*j,0,0,.05,.17,.17);
    for(let i=0;i<6;i++)lugs(black,j*.193,.18*cos(i*PI/3),.18*sin(i*PI/3),.02,.085,.065,i*PI/3);
   }
@@ -250,10 +359,35 @@ function wilderness(canvas,game){
  const wheels=[];for(let x of [-.94,.94])for(let z of [-1.38,1.38]){
   const axle=group(truck);axle.position.set(x,.48,z);wheels.push({axle,tire:tire(axle),x,z});
  }
- const steering=mesh(new T.TorusGeometry(.20,.025,6,24),wheelMat,body);steering.position.set(-.46,1.48,-.745);steering.rotation.x=-.53;
+ const axles=batch(body);
+ for(const z of [-1.38,1.38])axles(black,0,.46,z,1.9,.13,.14);
+ axles.end();
+ const steering=mesh(new T.TorusGeometry(.20,.025,6,24),wheelMat,body);steering.position.set(-.46,1.516,-.727);steering.rotation.x=-.32;
+ const spokes=batch(steering);
+ spokes(black,0,0,0,.39,.037,.038);spokes(grey,0,-.093,0,.04,.18,.022);
+ spokes(black,0,0,.02,.128,.088,.034);spokes.end();
+ const gauge=document.createElement('canvas');gauge.width=512;gauge.height=160;
+ const ctx=gauge.getContext('2d'),dial=new T.CanvasTexture(gauge);dial.colorSpace=T.SRGBColorSpace;
+ const dash=mesh(new T.PlaneGeometry(.45,.141),new T.MeshBasicMaterial({map:dial}),body);
+ dash.position.set(.026,1.468,-.824);dash.rotation.x=-.35;dash.castShadow=false;
+ let lastDial='';
+ function instruments(){
+  const speed=Math.round(abs(game.speed)*3.6),gear=game.s.low?'4L':'4H',id=speed+gear;
+  if(id===lastDial)return;
+  lastDial=id;ctx.fillStyle='#111b20';ctx.fillRect(0,0,512,160);
+  ctx.fillStyle='#ffcb73';ctx.font='bold 92px monospace';ctx.fillText(String(speed).padStart(2,'0'),24,102);
+  ctx.font='bold 39px monospace';ctx.fillText('km/h',160,99);ctx.fillText(gear,407,99);
+  for(let i=0;i<30;i++){ctx.fillStyle=i<=speed*.42?'#ffc86a':'#4b565a';ctx.fillRect(24+16*i,125,11,14)}
+  dial.needsUpdate=true;
+ }
  const lamps=new T.MeshBasicMaterial({color:0xfff2cf}),red=new T.MeshBasicMaterial({color:0xff3922});
  for(const side of [-1,1]){
-  mesh(new T.BoxGeometry(.32,.21,.05),lamps,body).position.set(side*.79,1.27,-2.151);
+  mesh(new T.BoxGeometry(.33,.216,.047),rims,body).position.set(side*.79,1.27,-2.167);
+  for(const dx of [-.066,.066]){
+   const lens=mesh(new T.SphereGeometry(.061,12,8),lamps,body);
+   lens.position.set(side*.79+dx,1.278,-2.194);lens.scale.z=.44;
+  }
+  mesh(new T.BoxGeometry(.296,.023,.02),lamps,body).position.set(side*.79,1.187,-2.197);
   mesh(new T.BoxGeometry(.205,.35,.055),red,body).position.set(side*.84,1.29,2.116);
  }
  const beam=new T.SpotLight(0xffe3aa,690,40,.56,.56,1.6);beam.position.set(0,1.39,-2.3);beam.target.position.set(0,.1,-14);body.add(beam,beam.target);
@@ -261,11 +395,21 @@ function wilderness(canvas,game){
  const sc=shadeCanvas.getContext('2d'),gradient=sc.createRadialGradient(48,48,0,48,48,48);
  gradient.addColorStop(0,'#000d');gradient.addColorStop(.57,'#0009');gradient.addColorStop(1,'#0000');
  sc.fillStyle=gradient;sc.fillRect(0,0,96,96);
- const shade=mesh(new T.PlaneGeometry(3.8,6.3),new T.MeshBasicMaterial({map:new T.CanvasTexture(shadeCanvas),transparent:true,depthWrite:false}),body);
- shade.rotation.x=-PI/2;shade.position.y=.06;shade.castShadow=false;
+ const shade=mesh(new T.PlaneGeometry(3.8,6.3,12,18),new T.MeshBasicMaterial({map:new T.CanvasTexture(shadeCanvas),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2}),truck);
+ shade.geometry.rotateX(-PI/2);shade.castShadow=false;
  // Bridge, timber yard, survey stations and successive camp buildings.
  const builds=Array.from({length:11},()=>group());
- const stock=batch(builds[0]),bridge=batch(builds[4]);
+ function lumber(root){
+  const planks=batch(root,cube,timber),fixtures=batch(root);
+  function put(c,x,y,z,w,h,d,rx=0,ry=0,rz=0){
+   if([grey,black,orange,cream,0x434e51].includes(c))fixtures(c,x,y,z,w,h,d,rx,ry,rz);
+   else if(h>max(w,d))planks(c,x,y,z,h,w,d,rx,ry,rz+PI/2);
+   else if(d>w)planks(c,x,y,z,d,h,w,rx,ry+PI/2,rz);
+   else planks(c,x,y,z,w,h,d,rx,ry,rz);
+  }
+  put.end=()=>{planks.end();fixtures.end()};return put;
+ }
+ const stock=lumber(builds[0]),bridge=lumber(builds[4]);
  const wood=0x956034,log=0x60432b;
  for(let x of [-3.22,3.22]){
   stock(wood,x,1.81,0,.29,.47,34);
@@ -292,14 +436,14 @@ function wilderness(canvas,game){
   }
  }
  for(let [x,z,stage] of [[9,55,2],[-9,57,8],[-72,52,0]]){
-  const b=batch(builds[stage]),y=V.height(x,z);
+  const b=lumber(builds[stage]),y=V.height(x,z);
   for(let a of [-1,1]){
    b(log,x+2.45*a,y+1,z,.24,4,.22);
    b(0x434e51,x+1.5*a,y+3.62,z,3.52,.21,5.25,0,0,-a*.45);
    b(log,x+2.49*a,y+1,z,.16,3.74,4.22);
    b(cream,x+2.59*a,y+1.84,z,.05,.89,1.35);
    b(wood,x+a*1.85,y+1,z-2.11,1.18,3.9,.19);
-   for(let i=0;i<13;i++)b(i%2?wood:0x88532a,x,y-.75+i*.31,z+2.12,5.06,.3,.18);
+   if(a===1)for(let i=0;i<13;i++)b(i%2?wood:0x88532a,x,y-.75+i*.31,z+2.12,5.06,.3,.18);
   }
   b(0x6e482a,x,y-.41,z,5,1,4.12);
   if(stage===8)b(orange,x,y+1.4,z-2.13,2.2,2.91,.16);
@@ -330,19 +474,30 @@ function wilderness(canvas,game){
   time+=dt;uniforms.t.value=time;const s=game.s,p=game.pos(),c=s.car;
   const wet=game.weather(),a=(s.clock-6)/12*PI,e=sin(a),day=smooth(-.36,.25,e);
   const light=clamp(day*(1-wet*.68),.04,1);
-  const dir=uniforms.sunDir.value.set(-.29, max(.095,e*.8+.22),cos(a)).normalize();
+  const dir=uniforms.sunDir.value.set(-.49, max(.095,e*.8+.31),cos(a)).normalize();
   uniforms.light.value=light;
-  const warm=smooth(-.2,.1,e)*(1-smooth(.1,.6,e));
+  const warm=smooth(-.2,.1,e)*(1-smooth(.05,.52,e));
   uniforms.horizon.value.copy(color(0x314561)).lerp(color(0xe4effc),day).lerp(color(0xffb374),warm).lerp(color(0x778796),wet*.87);
   uniforms.zenith.value.copy(color(0x0c1531)).lerp(color(0x467fc1),day).lerp(color(0x344657),wet);
-  scene.fog.color.copy(uniforms.horizon.value);scene.fog.density=.00345+wet*.0044;
+  scene.fog.color.copy(uniforms.horizon.value);scene.fog.density=.00308+wet*.0044;
   sun.color.copy(color(0xfffcdf)).lerp(color(0xffac64),warm);
-  sun.intensity=light*2.9;ambient.intensity=1.02+day*1.1;
+  sun.intensity=light*3.48;ambient.intensity=.57+day*1.41;
+  timber.roughness=.91-wet*.5;cliffMat.roughness=.96-wet*.6;
+  ambient.groundColor.set(0xa28978);
   sun.target.position.set(p.x,game.level(p.x,p.z),p.z);
   sun.position.copy(sun.target.position).addScaledVector(dir,112);
   rain.visible=wet>.02;rain.material.opacity=.45*wet;rain.position.set(p.x,sun.target.position.y-9-(time*16)%7,p.z);
   builds.forEach((g,i)=>g.visible=s.stage>=i);
   const h=game.level(c.x,c.z);truck.position.set(c.x,h,c.z);truck.rotation.y=-c.yaw;
+  const shadow=shade.geometry.attributes.position;
+  if(shade.userData.x!==c.x||shade.userData.z!==c.z||shade.userData.yaw!==c.yaw||shade.userData.stage!==s.stage){
+   Object.assign(shade.userData,{x:c.x,z:c.z,yaw:c.yaw,stage:s.stage});
+   for(let i=0;i<shadow.count;i++){
+    const x=shadow.getX(i),z=shadow.getZ(i);
+    shadow.setY(i,.035+game.level(c.x+x*cos(c.yaw)-z*sin(c.yaw),c.z+x*sin(c.yaw)+z*cos(c.yaw))-h);
+   }
+   shadow.needsUpdate=true;
+  }
   const heights=wheels.map(({x,z,axle,tire})=>{
    const y=game.level(c.x+x*cos(c.yaw)-z*sin(c.yaw),c.z+x*sin(c.yaw)+z*cos(c.yaw))-h;
    axle.position.y=y+.483;axle.rotation.y=z<0?-game.steer*.48:0;tire.rotation.x=-game.roll;return y;
@@ -351,7 +506,9 @@ function wilderness(canvas,game){
   body.position.y=mix(body.position.y,(fl+bl+fr+br)/4,k);
   body.rotation.x=mix(body.rotation.x,Math.atan((fl+fr-bl-br)/5.52),k);
   body.rotation.z=mix(body.rotation.z,Math.atan((fr+br-fl-bl)/3.76)-game.steer*min(.055,abs(game.speed)*.006),k);
-  steering.rotation.z=-game.steer;beam.intensity=s.lights||e<.12?290:0;
+  steering.rotation.z=-game.steer;beam.intensity=s.lights||e<.12?184:0;
+  lamps.color.set(beam.intensity?0xfff2cf:0x8e999b);
+  if(inside)instruments();
   const foot=!!s.walker,fp=foot||inside;
   const theta=p.yaw+yaw,forward=vec(sin(theta),0,-cos(theta));
   const eye=vec(p.x,game.level(p.x,p.z),p.z);
@@ -359,8 +516,8 @@ function wilderness(canvas,game){
   const snap=key!==viewKey||eye.distanceTo(camera.position)>24;
   if(fp){
    if(foot){camera.position.copy(eye);camera.position.y+=1.68+sin(time*11)*min(.041,abs(game.speed)*.009)}
-   else camera.position.copy(body.localToWorld(vec(-.46,1.82,-.34)));
-   camera.rotation.set((foot?-.085:body.rotation.x-.065)+pitch,-theta,foot?0:body.rotation.z*.61,'YXZ');
+   else camera.position.copy(body.localToWorld(vec(-.46,1.832,-.102)));
+   camera.rotation.set((foot?-.085:body.rotation.x-.114)+pitch,-theta,foot?0:body.rotation.z*.61,'YXZ');
   }else{
    const desired=eye.clone().addScaledVector(forward,-7.5);
    desired.y=max(eye.y+3.15+pitch*6,game.level(desired.x,desired.z)+1.55);
@@ -378,7 +535,9 @@ function wilderness(canvas,game){
    water.material.uniforms.projector.value.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse);
    water.visible=false;sky.position.copy(mirror.position);rain.visible=false;
    renderer.shadowMap.autoUpdate=false;
+   renderer.clippingPlanes=shoreline;
    renderer.setRenderTarget(rt);renderer.render(scene,mirror);renderer.setRenderTarget(null);
+   renderer.clippingPlanes=[];rain.visible=wet>.02;
    renderer.shadowMap.autoUpdate=true;water.visible=true;sky.position.copy(camera.position);
   }
   renderer.render(scene,camera);

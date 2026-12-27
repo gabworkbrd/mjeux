@@ -30,13 +30,24 @@ function nearest(x,z){
 function river(x){return sin(.048*x)*6.7+sin(x*.09)*2}
 function bank(x,z){return abs(z-river(x))-10-2*sin(.11*x)}
 function deck(x,z){return abs(z)<17&&abs(x)<3.35}
-function height(x,z,d=nearest(x,z).d){
+function sample(x,z,d=nearest(x,z).d,legacy=false){
  const r=bank(x,z),hill=smooth(13,108,-z)*29,base=1.45+hill+smooth(18,88,z)*5;
  const flat=min(d,max(0,hypot(x,z-55)-10),max(0,hypot(x-26,z+101)-9));
  const side=smooth(2,17,flat),wall=smooth(68,138,abs(x))+smooth(106,156,abs(z));
  const rough=(noise(x/29,z/29)-.37)*15+noise(x/9,z/9)*3+noise(x*.4,z*.4)*.8;
- const h=base+rough*side+wall*(19+noise(x/27,z/23)*52)+.13*sin(z*.42+x*.36)+.1*noise(x,z);
+ const ledge=smooth(3,8,flat)*(1-smooth(8,19,flat))*(noise(x*.047,z*.047)*5-.8);
+ const ruts=.078*(1-smooth(.09,.55,abs(d-.91)));
+ const h=base+rough*side+(legacy?0:ledge*.46-ruts)+wall*(19+noise(x/27,z/23)*52)+.13*sin(z*.42+x*.36)+.1*noise(x,z);
  return mix(-2.4,h,smooth(-4,5,r));
+}
+// Same one-metre grid and diagonal as PlaneGeometry rotated around X.
+const field=new Float32Array(341*341);
+for(let z=-170,i=0;z<=170;z++)for(let x=-170;x<=170;x++)field[i++]=sample(x,z);
+function height(x,z){
+ const a=floor(x),b=floor(z),u=x-a,v=z-b,i=(b+170)*341+a+170;
+ if(a< -170||a>=170||b< -170||b>=170)return sample(x,z);
+ return u+v<=1?field[i]*(1-u-v)+field[i+1]*u+field[i+341]*v:
+  field[i+342]*(u+v-1)+field[i+1]*(1-v)+field[i+341]*(1-u);
 }
 const sites=[
  ['Bois de coupe',-5,49,'Ramasser 7 bois','bois'],
@@ -67,7 +78,7 @@ for(let i=0;i<7300;i++){
  if(b<2||d<5.3||hypot(x,z-55)<15||sites.some(o=>hypot(o.x-x,o.z-z)<6))continue;
  if(abs(x)<12&&z>12&&z<73)continue;
  const y=height(x,z,d);
- if(i<5200&&y<63&&noise(x*.064,z*.064)>.20+rand()*.25){
+ if(i<5200&&sample(x,z,d,true)<63&&noise(x*.064,z*.064)>.20+rand()*.25){
   const h=4+rand()**.7*14;
   trees.push({x,z,y,h,t:rand()});obstacle(x,z,.14+h*.012);
  }else if(rand()<.48){
@@ -156,13 +167,13 @@ function create(saved){
  function step(dt,k){
   s.elapsed+=dt;s.clock=(s.clock+dt/29)%24;ttl-=dt;
   const p=pos(),foot=!!s.walker,road=nearest(p.x,p.z).d<3.35;
-  const grip=(road?1:.62)*(1-.27*weather())+(s.low?.21:0);
+  const grip=mix(1,.62,smooth(2.6,3.6,nearest(p.x,p.z).d))*(1-.27*weather())+(s.low?.21:0);
   const turn=Number(!!k.right)-Number(!!k.left),go=Number(!!k.up)-Number(!!k.down);
   steer=mix(steer,turn,1-Math.exp(-dt*7));
   if(foot){p.yaw+=turn*dt*2.32;speed=go*(k.fast?6:3.8)}
   else{
    const slope=(level(p.x+sin(p.yaw),p.z-cos(p.yaw))-level(p.x-sin(p.yaw),p.z+cos(p.yaw)))/2;
-   const a=go*(go*speed<0?14:(s.low?9:7)*grip)-slope*6-speed*(road?.16:.41);
+   const a=go*(go*speed<0?14:(s.low?9:7)*grip)-slope*7.6-speed*(road?.16:.41);
    const resistance=(k.brake?20:go?0:4.2)*dt;
    speed=clamp(speed+a*dt,-6,s.low?7:road?19:11);
    speed=Math.sign(speed)*max(0,abs(speed)-resistance);

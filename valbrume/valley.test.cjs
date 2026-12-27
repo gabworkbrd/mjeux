@@ -59,3 +59,14 @@ test("Obstacle, freinage, marche arrière et protection du chantier",()=>{
  Object.assign(g.s,{stage:1,wood:7,car:{x:9,z:55,yaw:0},walker:{x:6,z:54,yaw:0}});
  g.action('f');assert.equal(g.s.stage,1);assert.equal(g.s.wood,7);
 });
+test("Roues sur les deux triangles du sol et motricité sous la pluie",()=>{
+ const g=V.create();
+ for(const [x,z] of [[4,-33],[-45,25],[0,52]]){
+  const h=(u,v)=>g.level(x+u,z+v);
+  assert.equal(h(.25,.25),.5*h(0,0)+.25*(h(1,0)+h(0,1)));
+  assert.equal(h(.75,.75),.5*h(1,1)+.25*(h(1,0)+h(0,1)));
+ }
+ const wet=V.create();wet.s.elapsed=85;
+ for(let i=0;i<60;i++)for(const car of [g,wet])car.step(1/90,{up:true});
+ assert.ok(g.speed>wet.speed&&wet.speed>0);
+});
