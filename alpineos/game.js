@@ -9,16 +9,31 @@ const labels={village:"⌂ Village",hotel:"▤ Hôtel",chalet:"⌂ Chalets",rest
 function save(){try{localStorage.setItem(storageKey,JSON.stringify(s))}catch{}}
 function notice(msg){$("notice").textContent=msg;$("notice").classList.add("show");clearTimeout(toastId);toastId=setTimeout(()=>$("notice").classList.remove("show"),3700)}
 function el(tag,txt,cls){let e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e}
-function update(){const k=A.stats(s);$("money").textContent=money(s.cash);$("profit").textContent="Jour "+s.day+" · "+(s.day===1?"Fondation":(s.profit>=0?"+":"")+money(s.profit)+" / jour");$("profit").style.color=s.profit<0?"#f7b19e":"";$("visitors").textContent=fmt.format(s.visitors);$("km").textContent=k.km.toFixed(1)+" km";$("snow").textContent=s.snow+" %";$("beds").textContent=fmt.format(k.beds);$("itemCount").textContent=s.items.length;$("priceValue").textContent=s.price+" €";$("stationName").value=s.name;
+function update(){const k=A.stats(s);
+$("pulse").textContent=s.visitors+" visiteurs   ·   "+k.km.toFixed(1)+" km   ·   "+k.beds+" lits";
+$("goal").textContent=!k.villages?"1 / 3   Fonde ton village sur une pente douce":!k.lifts?"2 / 3   Place un télésiège près du village":!k.connected?"3 / 3   Relie les gares par une descente":"Domaine relié · "+k.connected+" liaison(s) · Développe les services";
+$("money").textContent=money(s.cash);$("profit").textContent="Jour "+s.day+" · "+(s.day===1?"Fondation":(s.profit>=0?"+":"")+money(s.profit)+" / jour");$("profit").style.color=s.profit<0?"#f7b19e":"";$("visitors").textContent=fmt.format(s.visitors);$("km").textContent=k.km.toFixed(1)+" km";$("snow").textContent=s.snow+" %";$("beds").textContent=fmt.format(k.beds);$("itemCount").textContent=s.items.length;$("priceValue").textContent=s.price+" €";$("stationName").value=s.name;
 const old=$("runSelect").value;$("runSelect").replaceChildren();const runs=s.items.filter(i=>i.kind==="piste");if(!runs.length){let o=el("option","Aucune piste construite");o.value="";$("runSelect").append(o)}else for(const i of runs){let o=el("option",i.name+" · "+i.level);o.value=i.id;$("runSelect").append(o)}if(runs.some(i=>i.id===old))$("runSelect").value=old;$("startSki").disabled=!runs.length;
 $("inventory").replaceChildren();for(const i of s.items){const r=el("div",undefined,"inventoryrow"),t=el("span",i.name+(i.kind==="piste"?" · "+i.level:"")),zoom=el("button","Voir"),remove=el("button","×");zoom.title="Recentrer";zoom.onclick=()=>view.recenter(i.points[0],1600);remove.title="Démolir (rembourse 35 %)";remove.onclick=()=>{if(confirm("Démolir "+i.name+" ? Récupération de 35 % du prix.")){A.remove(s,i.id);changed();}};r.append(t,zoom,remove);$("inventory").append(r)}
 $("discoverText").textContent=s.discovered.length+" / "+A.places.length+" lieux découverts";$("discovered").replaceChildren(...s.discovered.map(x=>el("div","✓ "+x,"hint good")));mapDirty=true;view?.sync(s,mode);save()}
+function tab(build){
+ $("worksPane").hidden=!build;$("booksPane").hidden=build;
+ $("works").classList.toggle("selected",build);$("books").classList.toggle("selected",!build);
+ document.querySelector(".left").scrollTop=0;
+}
+$("works").onclick=()=>tab(true);$("books").onclick=()=>tab(false);
+$("undo").onclick=()=>{points.pop();updateDraft()};
 function changed(){update();updateDraft()}
-function setTool(type){tool=type;points=[];$("itemName").value=type?A.kinds[type].name:"";for(const b of document.querySelectorAll(".build"))b.classList.toggle("selected",b.dataset.kind===tool);updateDraft();if(type&&mode!=="manage")setMode("manage")}
-function updateDraft(){view?.draft(points);mapDirty=true;const info=$("buildInfo"),btn=$("finish");info.className="hint";btn.disabled=true;btn.textContent="Construire";
-if(!tool){info.textContent="Choisis un bâtiment et clique sur la montagne. Commence par un village."; $("toolStatus").textContent=mode==="manage"?"MODE GESTION · Clique sur le terrain pour construire.":mode==="explore"?"1976 · Montagne sans infrastructure.":"SKI · Choisis une piste.";return}
+function setTool(type){tool=type;points=[];$("itemName").value=type?A.kinds[type].name:"";for(const b of document.querySelectorAll(".build"))b.classList.toggle("selected",b.dataset.kind===tool);updateDraft();if(type)document.querySelector(".left").scrollTop=0;if(type&&mode!=="manage")setMode("manage")}
+function updateDraft(){
+$("itemName").hidden=!tool;$("finish").parentElement.hidden=!tool;
+$("undo").hidden=points.length<1||!["lift","piste"].includes(tool);
+$("goal").hidden=!!tool;view?.draft(points);mapDirty=true;const info=$("buildInfo"),btn=$("finish");info.className="hint";btn.disabled=true;btn.textContent="Construire";
+if(!tool){info.textContent="Choisis un outil puis touche le terrain ou le plan."; $("toolStatus").textContent=mode==="manage"?"MODE GESTION · Clique sur le terrain pour construire.":mode==="explore"?"1976 · Montagne sans infrastructure.":"SKI · Choisis une piste.";return}
 if(!points.length){info.textContent=tool==="lift"?"Clique la gare aval puis la gare amont.":tool==="piste"?"Clique le départ en altitude, puis trace des points jusqu’en bas.":"Clique un emplacement sur le terrain ou la mini-carte.";$("toolStatus").textContent=A.kinds[tool].name+" · Choisis un emplacement.";return}
-let q=A.quote(s,tool,points);if(q.error){info.textContent=q.error;info.classList.add("bad");}else{info.textContent=money(q.cost)+(q.len?" · "+Math.round(q.len)+" m · "+(tool==="piste"?q.level+" · D− "+Math.round(q.drop)+" m":"D+ "+Math.round(-q.drop)+" m"):"")+" · altitude "+Math.round(A.alt(points[0].x,points[0].z))+" m";if(s.cash<q.cost){info.textContent+=" · Budget insuffisant";info.classList.add("bad")}else{info.classList.add("good");btn.disabled=false;btn.textContent="Construire · "+money(q.cost)}}$("toolStatus").textContent=A.kinds[tool].name+" · "+points.length+" point"+(points.length>1?"s":"");}
+const angle=points.length>1?A.lineData(points).maxSlope:A.slope(points[0]);
+const grade=" · "+(points.length>1?"max. ":"")+Math.round(angle)+"°";
+let q=A.quote(s,tool,points);if(q.error){info.textContent=q.error+grade;info.classList.add("bad");}else{info.textContent=money(q.cost)+grade+(q.len?" · "+Math.round(q.len)+" m · "+(tool==="piste"?q.level+" · D− "+Math.round(q.drop)+" m":"D+ "+Math.round(-q.drop)+" m"):"")+" · altitude "+Math.round(A.alt(points[0].x,points[0].z))+" m";if(s.cash<q.cost){info.textContent+=" · Budget insuffisant";info.classList.add("bad")}else{info.classList.add("good");btn.disabled=false;btn.textContent="Construire · "+money(q.cost)}}$("toolStatus").textContent=A.kinds[tool].name+" · "+points.length+" point"+(points.length>1?"s":"");}
 function selectPoint(p){if(!p||!A.within(p))return;$("cursorInfo").textContent=Math.round(A.alt(p.x,p.z))+" m · Pente "+Math.round(A.slope(p))+"°";if(mode!=="manage"||!tool){view.recenter(p,2200);return}if(tool==="piste"){if(points.length>=80){notice("Trace limité à 80 points.");return}if(points.length&&A.dist(points.at(-1),p)<40){notice("Espace tes points d’au moins 40 m.");return}points.push(p)}
 else if(tool==="lift"){if(points.length>=2)points=[];points.push(p)}else points=[p];
 updateDraft();}
@@ -27,7 +42,7 @@ $("finish").onclick=()=>{if(!tool)return;const r=A.build(s,tool,points,$("itemNa
 $("cancel").onclick=()=>setTool(null);$("nextDay").onclick=()=>{const r=A.nextDay(s);notice(r.visitors?fmt.format(r.visitors)+" visiteurs · "+(r.profit>=0?"+":"")+money(r.profit):"Aucun visiteur : relie un village à une remontée et une piste descendante.");changed()};
 $("auto").onclick=()=>{auto=!auto;$("auto").textContent=auto?"Ⅱ Pause":"▶ Auto";clearInterval(autoId);if(auto)autoId=setInterval(()=>$("nextDay").click(),2300)};
 $("price").value=s.price;$("price").oninput=e=>{s.price=Number(e.target.value);$("priceValue").textContent=s.price+" €";save()};$("stationName").onchange=e=>{s.name=e.target.value.trim()||"Ma station";save()};
-for(const p of A.places){for(const id of ["focusPlace","spawnPlace"]){let o=el("option",p.name);o.value=p.name;$(id).append(o)}}$("focusPlace").value="Méribel";$("spawnPlace").value="Les Menuires";
+for(const p of A.places){for(const id of ["focusPlace","spawnPlace"]){if(id==="spawnPlace"&&!A.places.slice(-3).includes(p))continue;let o=el("option",p.name);o.value=p.name;$(id).append(o)}}$("focusPlace").value="Méribel";$("spawnPlace").value="Cime Caron";
 $("focusPlace").onchange=()=>{let p=A.places.find(p=>p.name===$("focusPlace").value);view.recenter(p)};
 $("viewHome").onclick=()=>view.overview();$("zoomOut").onclick=()=>view.zoom(1.3);$("zoomIn").onclick=()=>view.zoom(.74);$("camera").onclick=()=>notice(view.camera());
 $("help").onclick=()=>$("helpDialog").showModal();$("closeHelp").onclick=()=>$("helpDialog").close();
@@ -35,12 +50,44 @@ function stopPlay(){pl=null;keys.clear();pointerKeys.clear();document.body.class
 function setMode(m){if(mode===m&&!pl)return;stopPlay();mode=m;setTool(null);for(const b of document.querySelectorAll("[data-mode]"))b.classList.toggle("selected",b.dataset.mode===mode);for(const [k,id]of Object.entries({manage:"managePanel",explore:"explorePanel",ski:"skiPanel"}))$(id).hidden=k!==mode;
 $("era").textContent=mode==="explore"?"EXPLORATION / 1976":"LA STATION / 2026";$("modeTitle").textContent=mode==="manage"?"Bâtis ta station.":mode==="explore"?"Avant les pistes.":"À toi la descente.";
 $("subtitle").textContent=mode==="manage"?"Un vrai massif. Une montagne vierge, tout un avenir.":mode==="explore"?"Une montagne sauvage dans une histoire alternative.":"Teste en skiant le domaine que tu as dessiné.";
-if(mode!=="manage"&&auto)$("auto").click();update();updateDraft();}
+if(mode==="explore")preview();if(mode!=="manage"&&auto)$("auto").click();update();updateDraft();}
 for(const b of document.querySelectorAll("[data-mode]"))b.onclick=()=>setMode(b.dataset.mode);
 $("returnMap").onclick=stopPlay;
-function startPlayer(p,heading=0){pl={x:p.x,z:p.z,heading,speed:0,stamina:100,gain:0,air:0,pitch:0,startAlt:A.alt(p.x,p.z),time:0,top:0,climb:false};document.body.classList.add("playing");$("touch").hidden=false;$("returnMap").hidden=false;view.setActive(pl);keys.clear();return pl}
-$("startExplore").onclick=()=>{const p=A.places.find(p=>p.name===$("spawnPlace").value);startPlayer(p);$("climbToggle").textContent="Escalade";notice("1976 · Déplace-toi avec les flèches. E : escalade.")};
-function toggleClimb(){if(!pl||mode!=="explore"){notice("Lance d'abord l'exploration.");return}pl.climb=!pl.climb;$("climbToggle").textContent=pl.climb?"Randonnée":"Escalade";notice(pl.climb?"Mode escalade · pentes plus raides":"Mode randonnée")}
+function startPlayer(p,heading=0){pl={x:p.x,z:p.z,heading,speed:0,stamina:100,gain:0,air:0,pitch:0,startAlt:A.alt(p.x,p.z),time:0,top:0,climb:false};document.body.classList.add("playing");$("touch").hidden=false;$("returnMap").hidden=false;document.activeElement?.blur();$("live").textContent="";$("touch").querySelector(`[data-key="down"]`).textContent=mode==="ski"?"Frein":"Recul";$("touch").querySelector(`[data-key="jump"]`).textContent=mode==="ski"?"Saut":"Grimpe";view.setActive(pl);keys.clear();return pl}
+// Select a playable rising line by sampling the DEM every ten metres.
+function expedition(){
+ const sector=A.places.find(p=>p.name===$("spawnPlace").value),climb=$("mission").selectedIndex===1;
+ let best;
+ for(let i=0;i<64;i++){
+  const angle=i*Math.PI/32,dx=Math.sin(angle),dz=-Math.cos(angle);
+  const at=d=>({x:sector.x+d*dx,z:sector.z+d*dz});
+  for(let j=0;j<=230;j+=30){
+   const target=at(j),length=climb?100:200,start=at(j+length);
+   let sum=0,peak=0,prev=A.alt(target.x,target.z);
+   for(let k=10;k<=length;k+=10){
+    const p=at(j+k),h=A.alt(p.x,p.z),g=(prev-h)/10;
+    sum+=g;peak=Math.max(peak,g);prev=h;
+   }
+   const score=Math.abs(sum*10/length-(climb?.88:.32))+Math.max(0,peak-(climb?1.52:.56))*4+j*.0004;
+   if(!best||score<best.score)best={score,start,target,climb,length,heading:Math.atan2(-dx,dz),gain:Math.round(sum*10),peak};
+  }
+ }
+ return best;
+}
+function preview(){
+ const r=expedition(),p=r.start;
+ $("exploreAlt").textContent=Math.round(A.alt(p.x,p.z))+" m";
+ $("brief").textContent="Départ → objectif · "+r.length+" m · D+ "+r.gain+" m · max. "+Math.round(Math.atan(r.peak)*180/Math.PI)+"°";
+ view.recenter(p,1100);
+}
+$("spawnPlace").onchange=$("mission").onchange=preview;
+$("startExplore").onclick=()=>{
+ const r=expedition();startPlayer(r.start,r.heading);
+ pl.goal=r.target;$("touch").querySelector('[data-key="jump"]').textContent=r.climb?"Marche":"Grimpe";pl.climb=r.climb;
+ $("climbToggle").textContent=pl.climb?"Randonnée":"Escalade";
+ notice("Rejoins le repère · Glisse pour regarder autour de toi");
+};
+function toggleClimb(){if(!pl||mode!=="explore"){notice("Lance d'abord l'exploration.");return}pl.climb=!pl.climb;$("touch").querySelector('[data-key="jump"]').textContent=pl.climb?"Marche":"Grimpe";$("climbToggle").textContent=pl.climb?"Randonnée":"Escalade";notice(pl.climb?"Mode escalade · pentes plus raides":"Mode randonnée")}
 $("climbToggle").onclick=toggleClimb;
 function route(points){let d=[0];for(let i=1;i<points.length;i++)d.push(d.at(-1)+A.dist(points[i-1],points[i]));return{points,d,len:d.at(-1)}}
 function routePoint(r,d){let i=1;while(i<r.d.length-1&&r.d[i]<d)i++;const a=r.points[i-1],b=r.points[i],diff=r.d[i]-r.d[i-1]||1,f=A.clamp((d-r.d[i-1])/diff,0,1);return {x:A.lerp(a.x,b.x,f),z:A.lerp(a.z,b.z,f),dx:(b.x-a.x)/diff,dz:(b.z-a.z)/diff}}
@@ -51,14 +98,26 @@ function walk(dt){let turn=Number(down("right"))-Number(down("left")),mv=Number(
 let speed=mv===0?0:pl.climb?.95:down("sprint")?5.3:2.25; if(slope>max)speed=0;if(mv&&pl.stamina<1)speed*=.2;if(slope>.3)speed*=.6;let nx=A.clamp(pl.x+dx*speed*dt,-A.W/2+20,A.W/2-20),nz=A.clamp(pl.z+dz*speed*dt,-A.L/2+20,A.L/2-20),change=A.alt(nx,nz)-A.alt(pl.x,pl.z);pl.gain+=Math.max(0,change);pl.stamina=A.clamp(pl.stamina+(mv?-(pl.climb?.95:.16)*dt-Math.max(0,change)*.055:2.5*dt),0,100);pl.x=nx;pl.z=nz;pl.speed=speed;pl.time+=dt;
 for(const p of A.places)if(A.dist(pl,p)<180&&!s.discovered.includes(p.name)){s.discovered.push(p.name);notice("Découverte : "+p.name);update();}}
 function ski(dt){const r=pl.route,p=routePoint(r,pl.progress),steer=Number(down("right"))-Number(down("left")),schuss=down("up"),brake=down("down");
-const a=A.alt(p.x,p.z),q=routePoint(r,Math.min(r.len,pl.progress+30)),grade=(a-A.alt(q.x,q.z))/Math.max(1,A.dist(p,q)),off=Math.abs(pl.offset)>15;
+const a=A.alt(pl.x,pl.z),q=routePoint(r,Math.min(r.len,pl.progress+18));
+const grade=(a-A.alt(q.x+pl.x-p.x,q.z+pl.z-p.z))/Math.max(1,A.dist(p,q)),off=Math.abs(pl.offset)>15;
 pl.speed=A.clamp(pl.speed+(9.81*grade/Math.hypot(1,grade)+.85*(schuss?1:.15)-.0058*pl.speed*pl.speed-(off?1.5:.25)-(brake?10:0))*dt,brake?0:1.6,37);
-pl.offset=A.clamp(pl.offset+steer*pl.speed*dt*.48-(steer?0:pl.offset*dt*.20),-85,85);pl.progress=Math.min(r.len,pl.progress+Math.max(0,pl.speed*dt/Math.hypot(1,grade)));
-const n=routePoint(r,pl.progress);pl.x=A.clamp(n.x+n.dz*pl.offset,-A.W/2+20,A.W/2-20);pl.z=A.clamp(n.z-n.dx*pl.offset,-A.L/2+20,A.L/2-20);const angle=Math.atan2(n.dx,-n.dz)+steer*.36,diff=Math.atan2(Math.sin(angle-pl.heading),Math.cos(angle-pl.heading));pl.heading+=diff*Math.min(1,dt*6);
+pl.edge=(pl.edge||0)+(steer-(pl.edge||0))*(1-Math.exp(-dt*(pl.air?1:6)));
+pl.braking=brake;pl.speed*=Math.exp(-Math.abs(pl.edge)*.052*dt);
+pl.offset=A.clamp(pl.offset+pl.edge*pl.speed*dt*.56-(steer?0:pl.offset*dt*.27),-28,28);pl.progress=Math.min(r.len,pl.progress+Math.max(0,pl.speed*dt*Math.cos(pl.edge*.55)/Math.hypot(1,grade)));
+const n=routePoint(r,pl.progress);const far=routePoint(r,Math.min(r.len,pl.progress+10)),back=routePoint(r,Math.max(0,pl.progress-10));
+const axis=Math.atan2(far.x-back.x,back.z-far.z);
+pl.x=A.clamp(n.x+Math.cos(axis)*pl.offset,-A.W/2+20,A.W/2-20);pl.z=A.clamp(n.z+Math.sin(axis)*pl.offset,-A.L/2+20,A.L/2-20);const angle=axis+pl.edge*.50,diff=Math.atan2(Math.sin(angle-pl.heading),Math.cos(angle-pl.heading));pl.heading+=diff*Math.min(1,dt*6);
 if(down("jump")&&!pl.air&&pl.speed>3){pl.vAir=4.2;pl.air=.01;keys.delete("jump")}
 if(pl.air){pl.vAir-=9.81*dt;pl.air+=pl.vAir*dt;if(pl.air<=0){pl.air=pl.vAir=0;}}
 pl.time+=dt;pl.top=Math.max(pl.top,pl.speed);if(pl.progress>=r.len){endSki();}}
-function hud(){if(!pl)return;const alt=Math.round(A.alt(pl.x,pl.z))+" m";if(mode==="explore"){$("exploreAlt").textContent=alt;$("stamina").textContent=Math.round(pl.stamina)+" %";$("gain").textContent=Math.round(pl.gain)+" m";$("toolStatus").textContent=(pl.climb?"ESCALADE":"RANDONNÉE")+" · "+alt+" · "+Math.round(pl.speed*3.6)+" km/h"}else{$("speed").textContent=Math.round(pl.speed*3.6)+" km/h";$("timer").textContent=displayTime(pl.time);$("skiAlt").textContent=alt;$("skiProgress").textContent=pl.run+" · "+Math.round(pl.progress/pl.route.len*100)+" % · "+(Math.abs(pl.offset)>15?"Hors-piste":"Piste damée");$("toolStatus").textContent="SKI · "+Math.round(pl.route.len-pl.progress)+" m restants";}}
+function hud(){if(!pl)return;
+if(pl.goal){
+ const d=A.dist(pl,pl.goal),a=Math.atan2(pl.goal.x-pl.x,pl.z-pl.goal.z)-pl.heading;
+ const arrow="↑↗→↘↓↙←↖"[(Math.round(a*4/Math.PI)%8+8)%8];
+ if(d<12&&!pl.won){pl.won=true;notice("Objectif atteint · Profite du panorama !")}
+ $("live").textContent=(pl.climb?"Grimpe":"Marche")+" · "+(pl.won?"✓":arrow+" "+Math.round(d)+" m")+" · "+Math.round(A.alt(pl.x,pl.z))+" m · "+Math.round(pl.stamina)+" %";
+}else $("live").textContent=Math.round(pl.speed*3.6)+" km/h   ·   "+displayTime(pl.time)+"   ·   "+Math.round(pl.progress/pl.route.len*100)+" %"+(Math.abs(pl.offset)>15?" · Hors-piste":"");
+const alt=Math.round(A.alt(pl.x,pl.z))+" m";if(mode==="explore"){$("exploreAlt").textContent=alt;$("stamina").textContent=Math.round(pl.stamina)+" %";$("gain").textContent=Math.round(pl.gain)+" m";$("toolStatus").textContent=(pl.climb?"ESCALADE":"RANDONNÉE")+" · "+alt+" · "+Math.round(pl.speed*3.6)+" km/h"}else{$("speed").textContent=Math.round(pl.speed*3.6)+" km/h";$("timer").textContent=displayTime(pl.time);$("skiAlt").textContent=alt;$("skiProgress").textContent=pl.run+" · "+Math.round(pl.progress/pl.route.len*100)+" % · "+(Math.abs(pl.offset)>15?"Hors-piste":"Piste damée");$("toolStatus").textContent="SKI · "+Math.round(pl.route.len-pl.progress)+" m restants";}}
 const codes={ArrowUp:"up",KeyW:"up",KeyZ:"up",ArrowDown:"down",KeyS:"down",ArrowLeft:"left",KeyA:"left",KeyQ:"left",ArrowRight:"right",KeyD:"right",Space:"jump",ShiftLeft:"sprint",ShiftRight:"sprint"};
 window.addEventListener("keydown",e=>{if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||e.metaKey||e.ctrlKey||e.altKey)return;if(pl&&codes[e.code]){e.preventDefault();keys.add(codes[e.code])}if(!e.repeat&&e.code==="KeyC")notice(view.camera());if(pl&&!e.repeat&&e.code==="KeyE"&&mode==="explore")toggleClimb();if(pl&&e.code==="Escape")stopPlay();if(pl&&e.code==="KeyR"&&mode==="ski")$("startSki").click()});
 window.addEventListener("keyup",e=>{if(codes[e.code])keys.delete(codes[e.code])});window.addEventListener("blur",()=>{keys.clear();pointerKeys.clear()});document.addEventListener("visibilitychange",()=>{keys.clear();pointerKeys.clear();tickLast=0});
@@ -72,10 +131,11 @@ if(pl){ctx.beginPath();ctx.arc(mapX(pl.x),mapY(pl.z),4.5,0,7);ctx.fillStyle="#f5
 map.addEventListener("pointerup",e=>{if(pl)return;const r=map.getBoundingClientRect();const p={x:((e.clientX-r.left)/r.width-.5)*A.W,z:((e.clientY-r.top)/r.height-.5)*A.L};selectPoint(p)});
 function fallback(canvas){let c=canvas.cloneNode(true);canvas.replaceWith(c);const cx=c.getContext("2d");let focus={x:0,z:0},range=28000;return{recenter(p,z){focus={x:p.x,z:p.z};range=z||6000},overview(){focus={x:0,z:0};range=28000},zoom(f){range=A.clamp(range*f,220,49000)},rotate(){},pan(dx,dy){focus.x-=dx*range/c.clientWidth;focus.z-=dy*range/c.clientWidth},camera(){return "Vue carte 2D"},setActive(){},draft(){},sync(){},pick(x,y){const r=c.getBoundingClientRect(),scale=c.clientWidth/range;return{x:focus.x+(x-r.left-r.width/2)/scale,z:focus.z+(y-r.top-r.height/2)/scale}},render(state,mode,p){const w=c.clientWidth,h=c.clientHeight;if(c.width!==w||c.height!==h){c.width=w;c.height=h}if(p){focus={x:p.x,z:p.z};range=1000}let scale=w/range;cx.fillStyle="#172f40";cx.fillRect(0,0,w,h);cx.drawImage(mode==="explore"?base:map,w/2+(-A.W/2-focus.x)*scale,h/2+(-A.L/2-focus.z)*scale,A.W*scale,A.L*scale);if(p){cx.fillStyle="#ff5a37";cx.beginPath();cx.arc(w/2,h/2,7,0,7);cx.fill()}}}}
 try{view=makeAlpineView($("scene"))}catch(e){console.warn("Mode 2D de secours",e);view=fallback($("scene"));$("renderState").textContent="Carte 2D"}
-let drag=null;function bindCanvas(){const canvas=$("scene");canvas.addEventListener("pointerdown",e=>{if(pl)return;canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,move:0,pan:e.shiftKey||e.button===2}});canvas.addEventListener("pointermove",e=>{if(!drag)return;let dx=e.clientX-drag.lastX,dy=e.clientY-drag.lastY;drag.move+=Math.hypot(dx,dy);if(drag.move>5){if(drag.pan)view.pan(dx,dy);else view.rotate(dx,dy)}drag.lastX=e.clientX;drag.lastY=e.clientY});canvas.addEventListener("pointerup",e=>{if(!drag)return;if(drag.move<8)selectPoint(view.pick(e.clientX,e.clientY));drag=null});canvas.addEventListener("pointercancel",()=>drag=null);canvas.addEventListener("contextmenu",e=>e.preventDefault());canvas.addEventListener("wheel",e=>{if(!pl){e.preventDefault();view.zoom(Math.exp(e.deltaY*.0015))}},{passive:false});}bindCanvas();
+$("liveCam").onclick=()=>notice(view.camera());
+let drag=null;function bindCanvas(){const canvas=$("scene");canvas.addEventListener("pointerdown",e=>{if(pl&&mode!=="explore")return;canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,move:0,pan:e.shiftKey||e.button===2}});canvas.addEventListener("pointermove",e=>{if(!drag)return;let dx=e.clientX-drag.lastX,dy=e.clientY-drag.lastY;drag.move+=Math.hypot(dx,dy);if(pl){pl.heading-=dx*.005;pl.pitch=A.clamp(pl.pitch+dy*.004,-.92,.92)}else if(drag.move>5){if(drag.pan)view.pan(dx,dy);else view.rotate(dx,dy)}drag.lastX=e.clientX;drag.lastY=e.clientY});canvas.addEventListener("pointerup",e=>{if(!drag)return;if(!pl&&drag.move<8)selectPoint(view.pick(e.clientX,e.clientY));drag=null});canvas.addEventListener("pointercancel",()=>drag=null);canvas.addEventListener("contextmenu",e=>e.preventDefault());canvas.addEventListener("wheel",e=>{if(!pl){e.preventDefault();view.zoom(Math.exp(e.deltaY*.0015))}},{passive:false});}bindCanvas();
 function frame(now){const dt=tickLast?Math.min((now-tickLast)/1000,.065):.016;tickLast=now;time+=dt;if(pl){if(mode==="explore")walk(dt);else ski(dt);if(now-hudLast>110){hud();hudLast=now}}
 if(mapDirty||now-mapTime>450){mapDraw();mapTime=now}
 try{view.render(s,mode,pl,time,dt)}catch(e){console.warn("Rendu indisponible",e);$("renderState").textContent="Carte 2D";view=fallback($("scene"));view.sync(s,mode);bindCanvas();}
 requestAnimationFrame(frame)}
-update();view.overview();requestAnimationFrame(frame);
+update();updateDraft();view.overview();requestAnimationFrame(frame);
 })();

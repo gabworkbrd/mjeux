@@ -5,8 +5,28 @@ const D=G.ALPINE_TERRAIN, N=D.n, W=D.width, L=D.length, raw=atob(D.sample), a=ne
 for(let i=0;i<a.length;i++)a[i]=raw.charCodeAt(2*i)|raw.charCodeAt(2*i+1)<<8;
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)), lerp=(a,b,t)=>a+(b-a)*t, dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const within=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<W/2-20&&Math.abs(p.z)<L/2-20;
-function alt(x,z){const u=clamp((x/W+.5)*(N-1),0,N-1.00001),v=clamp((z/L+.5)*(N-1),0,N-1.00001),i=Math.floor(u),j=Math.floor(v),f=u-i,g=v-j,k=j*N+i;
+function baseAlt(x,z){const u=clamp((x/W+.5)*(N-1),0,N-1.00001),v=clamp((z/L+.5)*(N-1),0,N-1.00001),i=Math.floor(u),j=Math.floor(v),f=u-i,g=v-j,k=j*N+i;
 return f+g<=1?a[k]+(a[k+1]-a[k])*f+(a[k+N]-a[k])*g:a[k+N+1]+(a[k+N]-a[k+N+1])*(1-f)+(a[k+1]-a[k+N+1])*(1-g)}
+// Higher density samples over the three summit sectors. Fade into the regional mesh.
+const tiles=(G.ALPINE_SUMMITS||[]).map(({u,v,data})=>{
+ const bytes=atob(data),heights=new Float32Array(61*61);
+ for(let y=0;y<=60;y++)for(let x=0;x<=60;x++){
+  const k=y*61+x,h=bytes.charCodeAt(2*k)+256*bytes.charCodeAt(2*k+1);
+  const base=baseAlt(((u+x/3)/(N-1)-.5)*W,((v+y/3)/(N-1)-.5)*L);
+  heights[k]=lerp(base,h,Math.min(x,y,60-x,60-y,5)/5);
+ }
+ return {u,v,heights};
+});
+function alt(x,z){
+ const u=(x/W+.5)*(N-1),v=(z/L+.5)*(N-1);
+ for(const t of tiles){
+  const i=(u-t.u)*3,j=(v-t.v)*3;
+  if(i<0||j<0||i>=60||j>=60)continue;
+  const f=i%1,g=j%1,k=Math.floor(i)+61*Math.floor(j),h=t.heights;
+  return f+g<=1?h[k]*(1-f-g)+h[k+1]*f+h[k+61]*g:h[k+62]*(f+g-1)+h[k+61]*(1-f)+h[k+1]*(1-g);
+ }
+ return baseAlt(x,z);
+}
 function gradient(x,z,r=20){return [(alt(x+r,z)-alt(x-r,z))/(r*2),(alt(x,z+r)-alt(x,z-r))/(r*2)]}
 function slope(p){return Math.atan(Math.hypot(...gradient(p.x,p.z)))*180/Math.PI}
 function geo(lon,lat){return {x:((lon-D.bounds[0])/(D.bounds[2]-D.bounds[0])-.5)*W,z:((D.bounds[3]-lat)/(D.bounds[3]-D.bounds[1])-.5)*L}}
@@ -53,4 +73,4 @@ let income=Math.round(s.visitors*s.price+stays*98+shop*23);
 s.profit=income-k.upkeep;s.cash+=s.profit;s.day++;s.reputation=clamp(s.reputation+(s.visitors>0?Math.min(1,k.services/180)-.15:-.2),0,100);
 return {income,upkeep:k.upkeep,profit:s.profit,visitors:s.visitors}}
 function remove(s,id){const i=s.items.findIndex(i=>i.id===id);if(i<0)return false;s.cash+=Math.round(s.items[i].cost*.35);s.items.splice(i,1);return true}
-G.Alpine={N,W,L,a,alt,gradient,slope,geo,places,kinds,clamp,lerp,dist,within,fresh,restore,lineData,quote,build,stats,nextDay,remove};})(typeof window==="undefined"?globalThis:window);
+G.Alpine={tiles,N,W,L,a,alt,gradient,slope,geo,places,kinds,clamp,lerp,dist,within,fresh,restore,lineData,quote,build,stats,nextDay,remove};})(typeof window==="undefined"?globalThis:window);

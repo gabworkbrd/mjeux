@@ -2,3 +2,67 @@
 body.playing #explorePanel>label,body.playing #startExplore,body.playing #skiPanel>label,body.playing #startSki,body.playing #discovered{display:none}
 body.playing #climbToggle{width:100%;margin-bottom:5px}
 @media(max-width:530px){body.playing .left{width:152px;max-height:34vh}.left .row>button{min-width:0}body.playing #touch button{font-size:12px;padding:8px}#touch div:first-child button{min-width:40px}#touch{left:8px;right:8px;gap:3px}#touch div{gap:4px}#touch button{min-width:45px;padding:6px}}
+
+/* Construction and operation share the cash balance and day controls. */
+.left{width:min(345px,32vw);padding:13px;background:linear-gradient(155deg,#102f40f7,#091821fa)}
+.left:has(#managePanel:not([hidden]))>:is(h1,.eyebrow,#subtitle),#climbToggle{display:none}
+#managePanel .statbox{margin:0;padding:9px 12px;background:linear-gradient(120deg,#165047,#123844)}
+#managePanel .statbox strong{font-size:24px}
+#pulse,#goal{font-size:12px;line-height:1.4;margin:7px 0;color:#cee7ee}
+#goal{color:#ffda94;font-weight:700}
+.tabs button{padding:9px 4px;font-size:13px}
+.tabs .selected{background:#a5e4d0;color:#112632}
+#worksPane{margin-bottom:9px}
+.buildgrid{margin:7px 0;gap:5px}
+.build{min-height:40px;padding:6px 8px}
+.build small{margin-top:2px;font-size:10px}
+.build[data-kind=lift],.build[data-kind=piste]{border-color:#68bcce}
+#worksPane .row{margin-top:5px}
+#finish{flex:2;font-size:12px}
+#worksPane .row button{padding:8px 4px;font-size:12px}
+#booksPane{margin:9px 0}
+#inventory,#discovered{max-height:125px;overflow:auto}
+#explorePanel select{width:100%;margin:5px 0}
+#rideBar,.playing header,.playing .left,.playing #zoomOut,.playing #zoomIn{display:none}
+.playing #rideBar{display:flex;position:absolute;z-index:4;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;align-items:center;justify-content:space-between;pointer-events:none}
+#live,#liveCam{font:700 14px system-ui;background:#081f30da;padding:10px 13px;border:1px solid #def3ff55;border-radius:14px;font-variant-numeric:tabular-nums}
+#liveCam{pointer-events:auto}
+.playing #notice{bottom:auto;top:65px;font-size:12px;padding:6px 10px}
+.playing #bottom{bottom:max(10px,env(safe-area-inset-bottom))}
+.playing #toolStatus{font-size:12px}
+@media(max-width:850px){
+ .left{width:265px}
+ .build b{font-size:11px}
+}
+@media(max-width:530px){
+ .left{width:calc(100% - 16px);height:min(44dvh,360px);padding:9px}
+ #managePanel .statbox{display:flex;align-items:center;justify-content:space-between;padding:6px}
+ #managePanel .statbox small,.left h1,#subtitle,.left .eyebrow{display:none}
+ #managePanel .statbox strong{font-size:16px}
+ #pulse,#goal,#buildInfo{margin:4px 0;font-size:11px}
+ .build{padding:5px 2px;align-items:center;justify-content:center}
+ .build b,.build small{font-size:10px}
+ #worksPane:has(#itemName:not([hidden])) .build:not(.selected){display:none}
+ #worksPane:has(#itemName:not([hidden])) .buildgrid{grid-template-columns:1fr}
+ #worksPane .build.selected{flex-direction:row;gap:10px;min-height:26px}
+ #live,#liveCam{font-size:12px;padding:8px}
+ #explorePanel .statbox{margin:0;padding:5px}
+ #explorePanel .statbox strong{font-size:17px}
+}
+@media(max-height:620px) and (min-width:531px){
+ .left{top:80px;bottom:50px}
+ .right{max-height:calc(100% - 150px);overflow:auto}
+}
+
+@media(min-width:531px) and (max-width:850px){.left{top:116px}.right{display:none}}
+@media(min-width:531px) and (max-height:760px){
+ #worksPane:has(#itemName:not([hidden])) .build:not(.selected){display:none}
+ #worksPane:has(#itemName:not([hidden])) .buildgrid{grid-template-columns:1fr}
+ #worksPane .build.selected{flex-direction:row;gap:8px;min-height:27px}
+}
+@media(max-height:480px) and (orientation:landscape){
+ body:not(.playing) header{height:52px;top:3px;padding:4px;flex-wrap:nowrap}
+ header .brand span:last-child{display:none}
+ body:not(.playing) .left{top:62px;bottom:51px}
+ body:not(.playing) .left h1,#subtitle{display:none}
+}

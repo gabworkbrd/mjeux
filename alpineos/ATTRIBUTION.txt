@@ -10,3 +10,4 @@ Official resort overview: https://www.les3vallees.com/fr/guide/le-plus-grand-dom
 Cime Caron reference: https://data.gtn-p.org/view/pt/1801
 Saulire / Pointe de la Masse references: https://www.tarentairtour.com/Reglement-TAT.pdf
 All management values and 1976 backstory are fictional gameplay parameters. Not for real-life navigation, skiing or climbing.
+Additional local grids around Saulire, Cime Caron and Pointe de la Masse use the same Copernicus GLO-30 source tile and attribution. Bilinear resampling at about 22 × 27 m with blended edges. No additional source precision implied.
